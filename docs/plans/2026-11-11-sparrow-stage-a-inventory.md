@@ -7,13 +7,15 @@
 > pushes, and tags. Stop at each task's review checkpoint with a suggested commit
 > message; do not proceed to the next task until the user has reviewed the result.
 
-**Status:** Task 1 complete 2026-11-11; awaiting user review. Tasks 2–4 unexecuted.
+**Status:** Task 1 complete 2026-11-11; Task 2 complete 2026-11-12, awaiting user review. Tasks 3–4 unexecuted.
 
 **Execution prerequisites:** The user approved the current spec for Task 1 by
 instructing “Proceed with task 1 of the plan.” Their earlier instruction to record
 the backup destination as pending remains in force. Task 1 therefore has an
 explicitly recorded storage exception: metadata/source inspection proceeds with
-workstation-only evidence. No transfer is authorized. Tasks 2–4 await review;
+workstation-only evidence. The user's subsequent “Proceed with task 2” extends
+that exception to Task 2's DMD-only acquisition and isolated CPU inspection.
+No external transfer is authorized. Tasks 3–4 await review;
 storage selection remains a prerequisite for further execution unless the user
 explicitly extends the exception. Verified independent backup/restore remains a
 Stage A completion gate.
@@ -61,7 +63,7 @@ Stage A, candidate order/exclusions, licensing gate, and Appendices A/B.
 - Private evidence is ignored by Git and currently has **no selected backup
   destination**. Record `backup_destination: pending` until the user supplies one;
   further execution requires that selection unless explicitly excepted by the
-  user. Task 1's metadata-only exception is recorded above. Use the backup/transfer
+  user. Tasks 1–2 exceptions are recorded above. Use the backup/transfer
   procedure below,
   never an assumed cloud destination or an implicit copy to another local folder.
 - Stage A is provisionally **half a day (four focused hours)**: approximately
@@ -80,7 +82,7 @@ Create during execution:
 | `<root>/sources/` | Exact source excerpts, upstream notices, release/catalog metadata, license evidence, and acquisition timestamps. |
 | `<root>/archives/` | Original downloaded ZIP/checkpoint bytes with acquisition metadata; retain for transfer/reverification. |
 | `<root>/models/DroneMegaDetector/` | Extracted SPARROW runtime package, separate from all existing caches. |
-| `<root>/runtime/` | Dedicated environment, hashed dependency lock, interpreter/runtime inspection results. |
+| `<root>/runtime/` | Dedicated environment, private downloaded Python, tool cache, hashed dependency lock and inspection results. Interpreter/venv/tool caches are machine-specific and excluded from the portable bundle. |
 | `<root>/checks/` | Package inspection, verification and offline metadata-check results; preserve any one-off scripts used to generate evidence. |
 | `<root>/contact-request.md` | Draft questions for KAZA training provenance; delivery status remains `not_sent`. |
 | `<root>/stage-a-report.md` | Detailed local Stage A findings, evidence levels, per-candidate decisions, and Stage B handoff; sanitized by default. |
@@ -215,7 +217,8 @@ intended-use assumptions, and a source inventory for Tasks 2–3.
 
 ### Task 1 execution record — 2026-11-11
 
-User review is pending; this record does not authorize Task 2. The evidence root
+This historical record was accepted by the user's instruction to proceed with
+Task 2. The evidence root
 is the ignored path in the file map. `inventory.json` contains 36 hashed source
 snapshots and 12 candidate rows: eight investigation routes and four exclusions.
 The inventory remains mutable until Task 4; there is no final Stage A digest yet.
@@ -269,7 +272,7 @@ change for this source-only task.
 actual installed-runtime identity, verified package evidence, and the exact native
 checkpoint fingerprint. No inference calls.
 
-- [ ] **Step 1: Create the isolated CPU runtime and hashed lock.** Write
+- [x] **Step 1: Create the isolated CPU runtime and hashed lock.** Write
   `<root>/runtime/requirements.in` containing `sparrow-engine==0.1.32`. Run:
 
   ```bash
@@ -286,7 +289,7 @@ checkpoint fingerprint. No inference calls.
   Retain tool versions, logs and full Python patch version. A missing compatible
   wheel blocks this runtime lane; do not switch versions or compile from source
   without review. Do not install CPU/GPU flavors into the same environment.
-- [ ] **Step 2: Inspect the installed distribution without loading a model.** Use
+- [x] **Step 2: Inspect the installed distribution without loading a model.** Use
   `uv run --no-project --no-sync --python "$SCOUTBOT_A_ROOT/runtime/venv/bin/python" python ...`
   for inspection scripts. Capture installed distribution/ORT versions, module
   paths as private evidence, hashes of native libraries, platform/architecture,
@@ -294,7 +297,7 @@ checkpoint fingerprint. No inference calls.
   the explicit download/verify API against the pinned source. Do not call
   `init`, `load_model`, `detect`, or any prediction method. No CUDA device is
   required for this CPU package inspection.
-- [ ] **Step 3: Acquire the exact DMD package into a fresh destination.** Use
+- [x] **Step 3: Acquire the exact DMD package into a fresh destination.** Use
   `https://zenodo.org/records/23992557/files/overhead__detector__DroneMegaDetector.zip`.
   Retain the ZIP in `archives/`; obtain its expected MD5 from the saved record API
   entry for this exact filename, compare the downloaded bytes, and compute SHA-256.
@@ -304,7 +307,7 @@ checkpoint fingerprint. No inference calls.
   `DroneMegaDetector/` top-level directory and extract beneath `<root>/models`,
   yielding exactly `<root>/models/DroneMegaDetector/manifest.toml`. Unexpected
   layouts are blocked findings, not a reason to move files until verification passes.
-- [ ] **Step 4: Inspect actual package files.** Record the manifest's model ID,
+- [x] **Step 4: Inspect actual package files.** Record the manifest's model ID,
   ONNX file(s)/precision, declared checksum and size, labels, input dimensions,
   resize/normalization, inference strategy, score threshold, TopK/cap, and
   postprocessor. Preserve all supplied model cards, license/NOTICE, source and
@@ -312,7 +315,7 @@ checkpoint fingerprint. No inference calls.
   Independently hash every extracted file, including labels and manifests.
   Compare actual settings to the source catalog/templates; discrepancies remain
   findings and are not repaired during Stage A.
-- [ ] **Step 5: Run the engine's file verifier with the explicit evidence model root.**
+- [x] **Step 5: Run the engine's file verifier with the explicit evidence model root.**
   Call `sparrow_engine.verify_model("DroneMegaDetector", model_dir=<root>/models)`
   from the isolated interpreter. Save the returned dict and its exit/error state.
   Its `no_checksum` result is not `ok`; an `ok` result can still reflect only a
@@ -320,7 +323,7 @@ checkpoint fingerprint. No inference calls.
   Distinguish verified archive bytes,
   independently fingerprinted files, and manifest-declared model verification;
   this API does not automatically verify all labels or auxiliary files.
-- [ ] **Step 6: Acquire and fingerprint the native source checkpoint.** Use the
+- [x] **Step 6: Acquire and fingerprint the native source checkpoint.** Use the
   pinned README's v1.1 asset
   `https://github.com/ConservationDronesAI/DroneMegaDetector/releases/download/v1.1/DroneMegaDetector_RFDETRMedium_2026.10.04.pth`.
   Save release/asset metadata, exact filename, size and SHA-256. Compare any
@@ -336,7 +339,7 @@ checkpoint fingerprint. No inference calls.
   checkpoints, export settings, or predictions. Save the catalog's **rfdetr 1.11.2**
   exporter version as a Stage C input; the native `requirements.txt` lower bound
   `rfdetr>=1.11.1` does not freeze the native environment to that exporter stack.
-- [ ] **Step 7: Inspect transfer/cache readiness without claiming offline inference.**
+- [x] **Step 7: Inspect transfer/cache readiness without claiming offline inference.**
   Copy only the verified DMD package into a second fresh private model directory,
   then recompute its file hashes and run `verify_model` against that directory.
   Temporarily set `SPARROW_ENGINE_MODEL_DIR` to this second private directory as
@@ -384,11 +387,78 @@ checkpoint fingerprint. No inference calls.
   mark network isolation unverified; it does not block Python/native network calls.
   Confirm no account prompt is required for this file check. Full network-disabled
   inference remains Stage D, and numerical equivalence remains Stage C.
-- [ ] **Step 8: Review checkpoint.** Show exact runtime/package/checkpoint hashes,
+- [x] **Step 8: Prepare the review checkpoint.** Show exact runtime/package/checkpoint hashes,
   effective settings, verification coverage, lineage gaps, and setup failures.
   If acquisition/setup consumes the task's 90-minute allocation, preserve findings
   and report blocked work rather than expanding into runtime troubleshooting.
   Suggested commit message: `Document DMD package and runtime inspection`.
+
+### Task 2 execution record — 2026-11-12
+
+Acquisition/inspection is complete, with the findings below preserved for review.
+Tasks 3–4 remain unexecuted; there is no final Stage A readiness/adoption decision.
+The inventory contains 44 source records and five artifact records; all nine
+extracted package files have independent hashes. Provenance/license documents
+are recorded as sources. The inventory remains mutable until Task 4.
+
+**Integrity finding:** the unmodified manifest contains neither `onnx_sha256`
+nor `onnx_size_bytes`. SPARROW's verifier returns `no_checksum` on both the primary
+and copied directories; wrapper exit 1 is retained. This is not `ok` and checks
+no model bytes through that API. Separately, the ZIP passes Zenodo's MD5/size,
+the native checkpoint passes GitHub's SHA-256/size, and ONNX bytes match the hash
+and size in the supplied `SOURCE_ARTIFACT.json`. All nine copied files match
+their original SHA-256s. The manifest and wheel were not repaired or patched.
+
+| Acquired artifact | Bytes | SHA-256 |
+| --- | --- | --- |
+| Zoo ZIP | 118968477 | `ad9b190dbf73efabb8b830073fa5d9852dac80ecb59b868303eb46a3a958fc58` |
+| Native v1.1 checkpoint | 141564779 | `a50d654c2c5b2739bf0874450a834bcc2a6190eb72eba31f926294e3d2f44c01` |
+| Exported ONNX | 128489649 | `1f8a6d14c438b54f119f32b13f0ba736ade88937c71f70b8fb59a27d5a4b4883` |
+
+The supplied provenance names exactly the acquired native checkpoint and ONNX
+hashes. Parent/output identities are therefore stronger than filename-only
+agreement; the conversion has not been independently reproduced or tested.
+Its exporter record names rfdetr 1.11.2, torch 2.14.1+cu130, onnx 1.23.2,
+validation ORT 1.31.0 and opset 17. Preserve these as Stage C inputs, separately
+from the installed inference runtime below. Published CPU/GPU fidelity results
+are upstream reports; they do not set this investigation's tolerances.
+
+**Runtime:** Python 3.11.15, CPU `sparrow-engine==0.1.32`, ORT 1.25.1,
+macOS arm64 wheel `cp311-abi3-macosx_11_0_arm64`. Six binary-only distributions
+were installed from a hash-checked lock. The lock SHA-256 is
+`203ed95520071143690179748e79658c7e02aa47b5dba6643e549c2e768a81f4`.
+Installed native-library hashes and package metadata are private evidence.
+CPU/CoreML/Azure providers are listed as available; actual inference provider
+remains null. The wheel's native build commit is not established.
+
+**Wheel/source discrepancy:** installed `zoo.py` defaults to record `23492166`;
+the pinned source defaults to `23992557`. That constant is the only Python-file
+difference found; `__init__.py` matches. All acquisition/verification used explicit
+record/model-root choices. Preserve the installed source/diff; do not silently
+use its default zoo record in a later worker.
+
+**Declared package settings:** FP32, static input `[1,3,1280,1280]`, NCHW RGB,
+ImageNet normalization, stretch resize with torch bilinear interpolation,
+`strategy=single`, graph top 300, `rtdetr_topk`, threshold 0.2; labels
+`0=person`, `1=animal`, `2=vehicle`. Graph declarations were not independently
+parsed or executed. The native batch runner's tiled mode uses 100-pixel overlap,
+0.005 threshold and merge NMS 0.5. Align configuration for parity; the engine
+package supplies no tiling or cross-tile merge. Model card, source, conversion,
+attribution and license records are present; a standalone NOTICE is absent.
+
+**Network-disabled file inspection:** with the isolated interpreter, the IP
+socket positive control connected and the same sandbox profile produced explicit
+`PermissionError`, errno 1 (`EPERM`). Copied-package verification ran under that
+guard with no supplied account and returned the same `no_checksum`; independent
+file hashes remained equal. This establishes guarded local file inspection,
+not engine-declared integrity, offline inference or a backup. No models were
+loaded, no predictions/exports made, and the checkpoint was not deserialized.
+
+Direct evidence/isolation checks pass; dependency files, Scoutbot's environment,
+registry, existing caches and upstream checkouts remain unchanged at the original
+coverage. Backup remains pending under the user's Task 2 authorization; no
+external evidence transfer occurred. Task 3 must still complete candidate
+provenance/rights/unknowns, and Task 4 must make the final gate and backup decision.
 
 ## Task 3: Complete candidate provenance, rights, and deferrals
 
@@ -487,7 +557,8 @@ explicit Stage B handoff. Stage B does not begin under this plan.
   extracted assets, runtime requirement/inspection files, check results, and
   one-off inspection scripts into `checks/files.sha256` with
   paths relative to the root, excluding this checksum file, the mutable venv and
-  tool caches. Check every recorded artifact reference resolves and hashes match.
+  tool caches and private downloaded interpreter (`runtime/python`). Check every
+  recorded artifact reference resolves and hashes match.
   Finalize `inventory.json`, compute its separate SHA-256 in
   `checks/inventory.sha256`, and record that digest in the local report and spec
   summary. Corrected inventories become a new revision with a new digest; never silently mutate a
@@ -521,8 +592,8 @@ explicit Stage B handoff. Stage B does not begin under this plan.
 
 ### Private evidence backup and cross-machine handoff
 
-The backup destination is **pending** at the user's request. Task 1 proceeded
-under the explicitly recorded source/metadata-only exception above. Further
+The backup destination is **pending** at the user's request. Tasks 1–2 proceeded
+under the explicitly recorded exceptions above. Further
 execution requires destination selection or an explicit extension of that
 exception; no transfer is authorized while it is pending. Record the target and
 approved file scope in `storage-plan.json`. Verified backup/restore is still
@@ -532,7 +603,8 @@ After Task 4 Step 3 freezes the inventory, and before its final status/completio
 check, create a revisioned TAR bundle outside the root. Include inventory/digests,
 source snapshots, acquired archives, extracted model packages, checks/scripts,
 runtime requirements and inspection records, storage plan, contact drafts, and
-the detailed report. Exclude the virtual environment and tool caches. Check that
+the detailed report. Exclude the virtual environment, private downloaded Python
+(`runtime/python`) and tool caches. Check that
 all paths covered by `checks/files.sha256` are included. Model reuse/transfer must
 remain within the recorded terms; no extra restricted models or survey imagery
 are introduced by this procedure.

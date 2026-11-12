@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved for Stage A Task 1; Task 1 complete 2026-11-11, awaiting review. Stage A partial; Tasks 2–4 and later stages unexecuted.
+**Status:** Approved through Stage A Task 2; Task 1 complete 2026-11-11, Task 2 complete 2026-11-12 awaiting review. Stage A partial; Tasks 3–4 and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -528,13 +528,14 @@ Ignored local evidence is not backed up by Git. Stage A must record a user-selec
 private backup destination, produce a checksum-verified portable evidence bundle,
 and verify a restore before treating evidence as backed up or ready for another
 machine. The destination is currently **pending** at the user's request. Their
-subsequent instruction to proceed with Task 1 authorizes source/metadata
-inspection with workstation-only evidence; it does not authorize transfers or
-waive the verified backup/restore completion gate. Further execution requires
+instructions to proceed with Tasks 1 and 2 authorize source/metadata inspection,
+DMD-only acquisition and isolated CPU inspection with workstation-only evidence;
+they do not authorize external transfers or waive the verified backup/restore
+completion gate. Further execution requires
 destination selection or an explicit extension of that exception. Do not transfer
-evidence while it is pending. Task 1's execution record is in the
-[Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-1-execution-record--2026-11-11).
-Exclude virtual environments/tool caches from the bundle; reconstruct the target
+evidence while it is pending. Execution records and Task 2's package/runtime
+findings are in the [Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-2-execution-record--2026-11-12).
+Exclude virtual environments, downloaded interpreters and tool caches from the bundle; reconstruct the target
 runtime separately from recorded locks and platform information.
 
 The report must also make an **ownership recommendation**, even if a backend is
