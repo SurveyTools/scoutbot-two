@@ -7,11 +7,16 @@
 > pushes, and tags. Stop at each task's review checkpoint with a suggested commit
 > message; do not proceed to the next task until the user has reviewed the result.
 
-**Status:** Proposed; this plan has not been executed.
+**Status:** Task 1 complete 2026-11-11; awaiting user review. Tasks 2–4 unexecuted.
 
-**Execution prerequisites:** explicit user approval of the spec and a selected
-private evidence-backup destination. Both remain pending. Do not start Task 1,
-install the runtime, download weights, or transfer evidence as part of plan review.
+**Execution prerequisites:** The user approved the current spec for Task 1 by
+instructing “Proceed with task 1 of the plan.” Their earlier instruction to record
+the backup destination as pending remains in force. Task 1 therefore has an
+explicitly recorded storage exception: metadata/source inspection proceeds with
+workstation-only evidence. No transfer is authorized. Tasks 2–4 await review;
+storage selection remains a prerequisite for further execution unless the user
+explicitly extends the exception. Verified independent backup/restore remains a
+Stage A completion gate.
 
 **Goal:** Produce an auditable Stage A inventory and a per-candidate readiness
 decision, with DroneMegaDetector artifacts prepared for Stage B where available.
@@ -55,7 +60,9 @@ Stage A, candidate order/exclusions, licensing gate, and Appendices A/B.
   workstation paths, survey locations, imagery, or model binaries.
 - Private evidence is ignored by Git and currently has **no selected backup
   destination**. Record `backup_destination: pending` until the user supplies one;
-  execution requires that selection. Use the backup/transfer procedure below,
+  further execution requires that selection unless explicitly excepted by the
+  user. Task 1's metadata-only exception is recorded above. Use the backup/transfer
+  procedure below,
   never an assumed cloud destination or an implicit copy to another local folder.
 - Stage A is provisionally **half a day (four focused hours)**: approximately
   45/90/60/45 minutes for
@@ -141,37 +148,38 @@ skeleton. No binaries or environments yet.
 **Interfaces:** Consumes the spec; produces `sources[]`, candidate skeletons,
 intended-use assumptions, and a source inventory for Tasks 2–3.
 
-- [ ] **Preflight: Confirm approval and storage prerequisites.** Record the user's
+- [x] **Preflight: Confirm approval and record the storage exception.** Record the user's
   explicit spec approval, date, and exact approved revision/digest. Preserve the
   approved text before changing its status to `Approved; Stage A not started`;
   record the resulting status-only revision/digest separately. Do not infer
   approval from this plan or an index/staging state.
-  Confirm a user-selected private backup destination before proceeding; it is
-  currently pending. The user handles any staging/commit needed for durability.
-- [ ] **Step 1: Read the spec and confirm the primary lane.** List these routes:
+  Backup remains pending under the user's Task 1 exception; no transfer is
+  authorized. The user handles staging/commits for tracked documentation.
+- [x] **Step 1: Read the spec and confirm the primary lane.** List these routes:
   Scoutbot v3 native; DroneMegaDetector native/SPARROW; native HerdNet comparator;
   optional HerdNet SPARROW, OWL, OWL-D, and v3 ONNX/SPARROW. Record WildlifeMapper,
   MMLA, DuckNet, and DeepForest-bird as excluded with the spec's reasons.
-- [ ] **Step 2: Create a fresh evidence directory from the Scoutbot repo root.**
+- [x] **Step 2: Create a fresh evidence directory from the Scoutbot repo root.**
   Set `SCOUTBOT_A_ROOT="$PWD/notes/sparrow-investigation/2026-11-11-stage-a"` and
   export it for the commands below. Create its parent with `mkdir -p`, then create
   the root with plain `mkdir` so an existing run fails rather than being replaced.
   Create `sources`, `archives`, `models`, `runtime`, and `checks` beneath it.
   If the root exists, inspect it and choose a new dated run directory; do not delete it.
-  Write `storage-plan.json` with the selected target, storage owner and allowed
-  transfer scope. A second folder on the same workstation is not an independent
-  backup. Never put credentials in the inventory or storage plan.
+  Write `storage-plan.json` with the target pending, owner unknown and transfer
+  scope unapproved under the Task 1 exception. A second folder on the same
+  workstation is not an independent backup. Never put credentials in the
+  inventory or storage plan.
   Capture the original `SPARROW_ENGINE_MODEL_DIR` value before exporting the
   private path from Global constraints. Every later isolated command inherits
   that override; a fresh shell must export it again before importing SPARROW.
-- [ ] **Step 3: Verify and snapshot the source pins using read-only git commands.**
+- [x] **Step 3: Verify and snapshot the source pins using read-only git commands.**
   Scoutbot baseline `5c59a1e`; SPARROW
   `a04627eb92bd10ddc7e9e236ec5a2b575655e455`; native DMD reference
   `2c12b77959224a2b866a75e22ca9beb6da083259`. Record full resolved commits,
   remotes and dirty status. Use `git show <commit>:<path>` for referenced files;
   preserve the actual spec and its SHA-256 separately because it may be uncommitted.
   Do not check out or reset any source repository.
-- [ ] **Step 4: Save the SPARROW catalog and relevant implementation evidence.**
+- [x] **Step 4: Save the SPARROW catalog and relevant implementation evidence.**
   Snapshot `sparrow-engine/scripts/catalog.toml`, the Python project's
   `pyproject.toml`, `python/sparrow_engine/{__init__,zoo}.py`, and core
   `src/catalog.rs` from the pinned SPARROW tree. Snapshot DMD
@@ -185,11 +193,11 @@ intended-use assumptions, and a source inventory for Tasks 2–3.
   `scoutbot/__init__.py` and `scoutbot/tile_batched/{__init__,main,dla,herdnet_model,herdnet_lmds}.py`.
   Record it as a historical SAHI adapter prototype, not a new execution candidate
   or the native HerdNet reference. Use pinned URLs rather than the mutable PR head.
-- [ ] **Step 5: Initialize intended-use assessment.** The proposed broad audience
+- [x] **Step 5: Initialize intended-use assessment.** The proposed broad audience
   includes research, government/NGO survey teams, and paid survey contractors.
   Mark this as an explicit planning assumption for review, not a grant of rights.
   Assess any narrower research-only lane separately before restricted acquisition.
-- [ ] **Step 6: Verify source completeness and local isolation.** Check that the
+- [x] **Step 6: Verify source completeness and local isolation.** Check that the
   root is ignored with `git check-ignore`, JSON parses with
   `uv run --no-sync python -m json.tool "$SCOUTBOT_A_ROOT/inventory.json"`, and
   each source snapshot has a hash and source identity. Record initial hashes of
@@ -201,9 +209,56 @@ intended-use assumptions, and a source inventory for Tasks 2–3.
   configuration/manifests/labels. Do not follow symlinks outside those roots.
   Record coverage: this detects entry/metadata changes but is not a full byte
   proof for large cached models. These are the before-state for Task 4.
-- [ ] **Step 7: Review checkpoint.** Show scope, source pins, known gaps and audience
+- [x] **Step 7: Prepare the review checkpoint.** Show scope, source pins, known gaps and audience
   assumptions. Suggested commit message for eventual tracked evidence:
   `Record SPARROW Stage A scope and source provenance`.
+
+### Task 1 execution record — 2026-11-11
+
+User review is pending; this record does not authorize Task 2. The evidence root
+is the ignored path in the file map. `inventory.json` contains 36 hashed source
+snapshots and 12 candidate rows: eight investigation routes and four exclusions.
+The inventory remains mutable until Task 4; there is no final Stage A digest yet.
+
+| Reference | Verified identity |
+| --- | --- |
+| Scoutbot code baseline | `5c59a1e8e90f26ab50849889e869e825cd5cac68` |
+| Current checkout, including approved documents | `b53fb26db499efd4edb3d7cb41a9aee78a76748d` |
+| SPARROW source | `a04627eb92bd10ddc7e9e236ec5a2b575655e455` |
+| DMD native batch reference | `2c12b77959224a2b866a75e22ca9beb6da083259` |
+| SPARROW catalog's DMD source | `04f7acb0e0ce1df56882c0403228e170b72a50e5` |
+| Zoo | Zenodo `23992557`, v0.33.0; catalog publisher MD5 verified |
+| Historical PR #30 head | `a6d3a48b0e63cd5d403e7b2a4353f944cfffc7d3`; all six file Git blob hashes match |
+
+The approved spec SHA-256 is
+`3ed15ae79d091df682e4f9a181dd3322bb6c5b0fada00e01e42bc9ac9d706821`;
+its separately preserved status-only revision is
+`1ff4ba18c505e70085d65126b264302235406f60c668edb3bd398c4047a67ce1`.
+
+The published and source catalogs differ in byte order/comments and one semantic
+field: `western-usa-v1.original_source_url` is `https://github.com/conservationtechlab`
+in the published catalog versus `https://github.com/conservationtechlab/animl-py`
+in source. Both contain 91 models; DMD, HerdNet, OWL and OWL-D entries are equal.
+Task 2 must use the preserved published catalog for the selected Zenodo record.
+
+DMD source pins differ only by six added README lines across three commits;
+this establishes code equivalence, not checkpoint/export parity. The catalog
+records export with `rfdetr 1.11.2`; native requirements specify `rfdetr>=1.11.1`.
+No package is acquired or inspected, and no row is marked ready for Stage B.
+
+The broad research/government/NGO/paid-contractor audience remains a planning
+assumption, not a grant of rights. KAZA training geometry, HerdNet rights/checkpoint
+identity, effective package settings, source-to-export identity, conditional CUDA
+hardware/budget and backup destination remain open. The OWL-D catalog also names
+the DINOv3 License and its additional restrictions; preserve these for Task 3.
+
+Direct evidence/hash/JSON and before-state checks pass. Project dependencies,
+the Scoutbot package inventory, registry, caches and upstream checkouts remain
+unchanged at the recorded coverage; large cached model bytes were not fully
+hashed. No runtime installation, model acquisition, inference or transfer occurred.
+Detailed evidence/report remain workstation-only until independent backup is selected
+and verified. Product docs/changelog and the resume-identity roadmap item need no
+change for this source-only task.
 
 ## Task 2: Acquire and inspect the primary runtime and DMD artifacts
 
@@ -466,9 +521,12 @@ explicit Stage B handoff. Stage B does not begin under this plan.
 
 ### Private evidence backup and cross-machine handoff
 
-The backup destination is **pending** at the user's request. Task 1 may start only
-after a private destination is selected; no transfer is authorized while it is
-pending. Record the target and approved file scope in `storage-plan.json`.
+The backup destination is **pending** at the user's request. Task 1 proceeded
+under the explicitly recorded source/metadata-only exception above. Further
+execution requires destination selection or an explicit extension of that
+exception; no transfer is authorized while it is pending. Record the target and
+approved file scope in `storage-plan.json`. Verified backup/restore is still
+required before marking Stage A complete.
 
 After Task 4 Step 3 freezes the inventory, and before its final status/completion
 check, create a revisioned TAR bundle outside the root. Include inventory/digests,
