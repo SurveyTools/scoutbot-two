@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved; Stage A complete 2026-11-12. Tasks 1–4 complete, including user-verified remote bundle checksum and all 171 restored-file checks. Stage B and later stages unexecuted.
+**Status:** Approved; Stage A complete 2026-11-12, including user-verified remote bundle checksum and all 171 restored-file checks. Stage B Task 1 complete awaiting review 2026-11-12; Stage B Tasks 2–4 and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -315,6 +315,13 @@ their assumptions recorded. If neither tier is defensible, mark the regional
 breakdown **untested** and continue full-frame and synthetic seam/edge checks;
 do not invent depth masks or assume image top is far field. These images need
 no animal labels. Keep any nadir controls in a separate stratum.
+
+Matetsi is restricted to internal use and cannot be shared publicly. It is an
+internal validation lane only: externally reproducible tests, benchmarks,
+examples, upstream reproductions and published experimental claims must stand
+independently on synthetic or suitably licensed public fixtures. Record public
+data rights explicitly; sanitizing Matetsi does not authorize redistribution.
+Keep Matetsi-only findings distinct throughout subsequent stages.
 
 Check native image dimensions and coordinate conventions, EXIF orientation,
 pixel/normalized round trips, category mapping, empty versus failed results, point
@@ -639,6 +646,10 @@ approval or completion of Stages B–E or production adoption.
 ## 7. Stage A findings — 2026-11-12
 
 **Outcome:** prepare a separate DMD-only box/geometry contract investigation.
+The [proposed Stage B plan](../plans/2026-11-12-sparrow-stage-b-contracts.md)
+implements that bounded first pass; Task 1 prepared local fixtures on 2026-11-12,
+with no inference. See its execution checkpoint for evidence and gaps. Native numerical/
+tiling equivalence remains explicitly untested until the native reference is run.
 Stage A is complete. The user supplied a matching bundle byte size, successful
 remote bundle checksum and extraction/verification output for all 171 expected
 files. The agent checked complete path coverage against the frozen manifest.
