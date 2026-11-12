@@ -5,7 +5,7 @@
 > Stop at each task's review checkpoint; do not advance without review.
 
 **Date:** 2026-11-12
-**Status:** Tasks 1–2 complete 2026-11-12; Task 2 awaiting review. Tasks 3–4 unstarted. Selected private originals are copied locally; source drive no longer needed for the selected subset.
+**Status:** Tasks 1–3 investigated 2026-11-12; Task 3 awaiting review with a failed low-floor execution contract and blocked paired comparison. Task 4 unstarted. Source drive ejected; selected inputs remain local.
 **Goal:** Establish the prepared DMD/SPARROW route's execution, box-coordinate,
 failure-accounting and proposed outer-tiling contracts on a small frozen fixture set.
 **Architecture:** Standalone private investigation harness; read frozen Stage A,
@@ -263,13 +263,13 @@ boxes and intermediate tile candidates remain inspectable. Suggested commit:
 **Interfaces:** Consumes verified fixtures, copied package and tested helpers;
 produces raw records, explicit outcomes and observed graph/device contracts.
 
-- [ ] Inspect ONNX I/O with the existing ORT using explicit
+- [x] Inspect ONNX I/O with the existing ORT using explicit
   `InferenceSession(model_path, providers=['CPUExecutionProvider'])`, `get_inputs()`
   and `get_outputs()`, then release that session before the engine probe. Compare
   declared `images [1,3,1280,1280] tensor(float)` and output `[1,300,6]` with observed
   metadata. Record discrepancies rather than patching the model. Float32 I/O alone
   does not independently prove every internal graph weight/operator is FP32.
-- [ ] Engine runner uses the existing Stage A interpreter explicitly:
+- [x] Engine runner uses the existing Stage A interpreter explicitly:
 
   ```bash
   export SPARROW_ENGINE_MODEL_DIR="$SCOUTBOT_B_ROOT/models"
@@ -286,11 +286,11 @@ produces raw records, explicit outcomes and observed graph/device contracts.
   from provider lists. Do not implement a supervised production worker/protocol.
   Invoke `inspect_graph.py` through the same explicit isolated interpreter and
   environment before `probe_engine.py`; its output is `checks/graph-inspection.json`.
-- [ ] First run one synthetic control and one full frame, retaining initialization
+- [x] First run one synthetic control and one full frame, retaining initialization
   and inference time. Use an outer subprocess deadline of 300 seconds for the
   initial probe. On failure preserve logs/setup status; no retries that change
   model/runtime. Estimate remaining CPU cost before launching tiled probes.
-- [ ] Run selected frames/controls once at explicit threshold .2, preserving all
+- [x] Run selected frames/controls once at explicit threshold .2, preserving all
   returned attributes before conversion. Check finite/ordered geometry, dimensions,
   label-file mapping and score range. Link the graph/manifest score transformation
   to its source; a returned confidence is not a calibrated animal probability.
@@ -299,14 +299,14 @@ produces raw records, explicit outcomes and observed graph/device contracts.
   if decoder behavior cannot be established, mark that part untested and use
   separately hashed, explicitly upright derivatives for downstream geometry.
   Unexplained orientation/coordinate mismatch fails that capability; never guess a transform.
-- [ ] Test valid-zero-detection accounting independently with the helper oracle;
+- [x] Test valid-zero-detection accounting independently with the helper oracle;
   record live empty outputs if observed. A reviewed empty frame producing detections
   is not a transport failure or a Stage B accuracy estimate. No synthetic animal
   detection is required to pass arithmetic tests.
-- [ ] Exercise mixed valid/corrupt/missing requests and all-failed requests. Capture
+- [x] Exercise mixed valid/corrupt/missing requests and all-failed requests. Capture
   short result lists, errors and warnings, reconcile every request ID, preserve a
   global setup failure separately, and never classify an omission as empty.
-- [ ] Freeze up to **two** chosen real full frames for the outer-tile probe before
+- [x] Freeze up to **two** chosen real full frames for the outer-tile probe before
   its predictions. Match pinned native `load_image`: `Image.open`, then
   `ImageOps.exif_transpose`, then `convert('RGB')` if needed. Record Pillow version
   and any EXIF exception (native warns and continues); retain that decode status.
@@ -331,6 +331,10 @@ produces raw records, explicit outcomes and observed graph/device contracts.
   Raw .005 count differences are cap/strategy-confounded, not evidence of quality.
   Full-frame stretching to 1280 is expected to lose small-animal detail; observations
   concern this processing strategy and do not establish a weakness of DMD itself.
+
+  **Blocked after attempt:** both full-PNG calls and each frame's first tile fail
+  the decoder at .005. No complete frame/candidates exist to compare or postfilter;
+  no partial merge or higher-floor substitute was produced. See the Task 3 checkpoint.
 
 **Expected/review:** actual engine evidence for input/output/error contracts and
 candidate tiling execution; failures/unsupported/untested capabilities remain explicit.
@@ -440,11 +444,55 @@ Supervision equivalence and actual engine behavior remain untested.
 Private `task2-report.md`, RED/GREEN logs and `checks/task2-handoff.json` record
 evidence and interface clarifications. All 11 closing checks passed, including
 protected state, local input hashes, frozen Stage A and no Task 3 execution.
-Current inventory SHA-256:
+Task 2 inventory SHA-256 (preserved in `checks/task3-before-inventory.json`):
 `e5ed11ef6647b023f612639389d50a7b62257270b72fa8a9c5a947b755f06e63`.
 The Task 1 handoff remains historical; its exact inventory snapshot is preserved.
 Product docs/changelog and RST remain unchanged: only private investigation helpers
 were added. Stop for Task 2 review; Task 3 is unstarted.
+
+## Task 3 execution checkpoint — 2026-11-12
+
+User confirmed the external drive was ejected and authorized Task 3. All probes
+used local inputs, the unmodified DMD package and the prepared CPU runtime.
+Graph inspection matches the declared FP32 input/output shapes. Thirteen ordinary
+image calls at .2 succeeded; exposed geometry/labels/scores and stored dimensions
+validated. Live empty results, skipped corrupt/missing inputs with captured logging,
+and an all-failed exception are distinguished by request accounting.
+
+**Failed contract:** the .005 lane rejects both tested full PNGs and each first
+tile with `rtdetr_topk output contains degenerate normalized boxes`, surfaced by
+the facade as `All files failed processing.` Each sweep stopped after one of 35
+tiles. No complete merged frame, cap frequency for failed calls, .2/.5 postfilter
+comparison or seam/quality result is available. A successful process exit is not
+a passing capability. Integration at this floor cannot be recommended from this run.
+
+Three independently generated synthetic images reproduce the failure without
+Matetsi inputs; Task 4 can draft a distributable upstream reproduction. A uniform
+synthetic blank succeeds at .005 and returns 300 detections, postfiltering to zero
+at .2/.5. A separate constant-tensor graph control is also valid. The pinned decoder
+rejects any retained box that is degenerate after conversion/clamping; the exact
+offending graph rows on failing inputs remain unidentified. No engine/model patch,
+threshold workaround, native comparison or detector-quality conclusion was made.
+
+EXIF 6/8 returns stored dimensions; empty synthetic predictions cannot establish
+pixel orientation end to end. That capability stays untested. Two full PNGs and
+70 tiles were prepared with the exact native EXIF/RGB policy, with lossless pixel
+roundtrips and hashes, for later native comparisons. All derived Matetsi inputs
+and actual survey results stay private.
+
+Private `task3-report.md`, raw calls, normalized/accounted outputs, phase logs,
+`tiles/paired-summary.json` and `checks/task3-handoff.json` preserve evidence.
+The verifier's initial package-discovery mismatch was traced to duplicate editable
+Scoutbot metadata discovered by stdin; identity sets and protected environment
+files match. The failed check and correction are recorded. No dependencies or
+protected state changed. Pure geometry/accounting tests still pass (46/46).
+
+Current inventory SHA-256:
+`61a6591af35be14395d19b3aea096d24ac88edd15f7e935132d5328d1dc4a1a3`.
+Task 2's exact inventory is preserved as historical evidence. Product docs/changelog
+and RST remain unchanged because no supported product behavior changed. Task 4's
+final report, upstream drafts, final manifest/receipt and backup are unstarted.
+Stop for Task 3 review; a blocked probe is not a completed Stage B adoption gate.
 
 API references checked during planning: pinned SPARROW source
 `a04627eb92bd10ddc7e9e236ec5a2b575655e455` and its Stage A installed-API inspection;
