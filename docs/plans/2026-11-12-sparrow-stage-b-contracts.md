@@ -5,7 +5,7 @@
 > Stop at each task's review checkpoint; do not advance without review.
 
 **Date:** 2026-11-12
-**Status:** Task 1 approved and complete 2026-11-12; awaiting review. Tasks 2–4 unstarted. Selected private originals are copied locally.
+**Status:** Tasks 1–2 complete 2026-11-12; Task 2 awaiting review. Tasks 3–4 unstarted. Selected private originals are copied locally; source drive no longer needed for the selected subset.
 **Goal:** Establish the prepared DMD/SPARROW route's execution, box-coordinate,
 failure-accounting and proposed outer-tiling contracts on a small frozen fixture set.
 **Architecture:** Standalone private investigation harness; read frozen Stage A,
@@ -213,11 +213,14 @@ explicit gaps and geometry tiers. No prediction yet. Suggested commit message:
 - `lift_box(box_xyxy_normalized, tile_xywh, full_wh)` accepts float/int tuples and
   returns a dict with `global_xyxy_px` and `global_xyxy_normalized` float lists.
   Use continuous image-edge coordinates `[0,W] × [0,H]`, without integer rounding.
+- `orient_point(point, stored_wh, orientation, inverse=False)` handles continuous
+  edges for EXIF 1/6/8; `stored_wh` always denotes the original stored dimensions.
 - `merge_boxes(records: list[dict], iou: float = .5)` returns retained candidate
   records. Each has fixture/tile ID, within-tile index, label ID, confidence and
   `global_xyxy_px`; preserve links to every original candidate.
 - `reconcile(requests, returned, call_error)` accepts lists of request/result dicts
-  and a nullable call-error dict, and returns one outcome per request ID. Requests
+  and a nullable call-error dict, and returns `{outcomes: [...], call_error: ...}`
+  with one outcome per request ID and the original error retained at call scope. Requests
   have unique IDs and exact full paths. Reject duplicate full request paths and
   unexpected/duplicate returned paths; distinct paths sharing a basename are valid.
   Missing mixed-batch results are failed with `no_result_returned`, not an invented
@@ -225,7 +228,7 @@ explicit gaps and geometry tiers. No prediction yet. Suggested commit message:
 
 No Scoutbot or engine import occurs in pure tests.
 
-- [ ] Write and run failing known-answer tests before the helpers. Include:
+- [x] Write and run failing known-answer tests before the helpers. Include:
 
   | Test | Independent expected answer |
   | --- | --- |
@@ -238,16 +241,16 @@ No Scoutbot or engine import occurs in pure tests.
   | `test_class_aware_merge` | Same-class IoU .9 keeps higher score; IoU .3 keeps both; different-class IoU .9 keeps both; deterministic ties |
   | `test_accounting_empty_failure_and_missing` | One valid zero-detection response is `success_empty`; missing response under mixed failure is `failed`; no duplicate basename collapse |
 
-- [ ] Use a declared experimental edge-aligned grid: stride 1180, include origin
+- [x] Use a declared experimental edge-aligned grid: stride 1180, include origin
   zero and final `max(length-size,0)`, unique/sorted origins in each direction.
   Deduplicate coincident origins. This follows the reference's stated edge policy;
   exact versioned Supervision grid/operator equivalence is still untested.
   Class-aware NMS suppresses IoU **greater than** .5; stable ties sort by score,
   label ID, tile ID and within-tile index. Record these choices for Stage C.
-- [ ] Implement the minimal helpers and rerun. Keep arithmetic floating-point;
+- [x] Implement the minimal helpers and rerun. Keep arithmetic floating-point;
   known-answer tolerance is `1e-6` normalized / `1e-3` pixels for these synthetic
   transformations only. These are not model/export parity tolerances.
-- [ ] Run `uv run --no-sync pytest "$SCOUTBOT_B_ROOT/tests" -q -o addopts='' -o "pythonpath=$SCOUTBOT_B_ROOT/scripts" -o "cache_dir=$SCOUTBOT_B_ROOT/checks/pytest-cache"`.
+- [x] Run `uv run --no-sync pytest "$SCOUTBOT_B_ROOT/tests" -q -o addopts='' -o "pythonpath=$SCOUTBOT_B_ROOT/scripts" -o "cache_dir=$SCOUTBOT_B_ROOT/checks/pytest-cache"`.
   Retain results; tests must not run model inference or the existing corpus builder.
 
 **Expected/review:** known-answer geometry/accounting tests pass; raw versus clipped
@@ -412,11 +415,36 @@ do not establish calibrated camera geometry: masks/angle/local GSD remain untest
 Scene-empty review and public real-image fixtures are also untested; no nadir
 stratum. Task 2's synthetic checks can proceed independently of these gaps.
 
-Inventory SHA-256: `c58a4b4be4ddd6fd07249b85b723e764827e8c4f3a2ecd86ee8c337148a0a5d8`.
+Task 1 inventory SHA-256 (preserved in `checks/task2-before-inventory.json`):
+`c58a4b4be4ddd6fd07249b85b723e764827e8c4f3a2ecd86ee8c337148a0a5d8`.
 Fixture manifest SHA-256: `7be2a6669bc2757564233c132f504390c2a94e6d20c1e2706c9849f0048277d4`.
 Task 1 handoff hashes are private; final Stage B freeze/backup remains Task 4.
 No product docs/changelog or RST changed because this is private fixture preparation.
 Stop at the requested Task 1 review checkpoint; Task 2 is unstarted.
+
+## Task 2 execution checkpoint — 2026-11-12
+
+User authorized Task 2 after confirming source-drive independence. All selected
+fixtures and geometry tables are verified regular local files; the external source
+drive can be ejected normally. This does not assert a backup of the complete source.
+The pre-task Task 1 recheck passed 28/29 checks; only its historical Git HEAD
+invariant failed because the user committed plan/spec in `fc48f70`. That transition
+was inspected and recorded; input/runtime checks passed without source-volume access.
+
+The private helper suite failed 46 tests at unimplemented signatures, then passed
+all 46 after implementation. Pure coordinate/EXIF/grid/NMS and request-accounting
+tests use synthetic numeric inputs only. No model/engine imports or inference.
+The candidate grid and tie order are declared experimental choices; native
+Supervision equivalence and actual engine behavior remain untested.
+
+Private `task2-report.md`, RED/GREEN logs and `checks/task2-handoff.json` record
+evidence and interface clarifications. All 11 closing checks passed, including
+protected state, local input hashes, frozen Stage A and no Task 3 execution.
+Current inventory SHA-256:
+`e5ed11ef6647b023f612639389d50a7b62257270b72fa8a9c5a947b755f06e63`.
+The Task 1 handoff remains historical; its exact inventory snapshot is preserved.
+Product docs/changelog and RST remain unchanged: only private investigation helpers
+were added. Stop for Task 2 review; Task 3 is unstarted.
 
 API references checked during planning: pinned SPARROW source
 `a04627eb92bd10ddc7e9e236ec5a2b575655e455` and its Stage A installed-API inspection;

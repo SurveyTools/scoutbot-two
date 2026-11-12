@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved; Stage A complete 2026-11-12, including user-verified remote bundle checksum and all 171 restored-file checks. Stage B Task 1 complete awaiting review 2026-11-12; Stage B Tasks 2–4 and later stages unexecuted.
+**Status:** Approved; Stage A complete 2026-11-12, including user-verified remote bundle checksum and all 171 restored-file checks. Stage B Tasks 1–2 complete 2026-11-12; Task 2 awaiting review. Stage B Tasks 3–4 and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -646,9 +646,10 @@ approval or completion of Stages B–E or production adoption.
 ## 7. Stage A findings — 2026-11-12
 
 **Outcome:** prepare a separate DMD-only box/geometry contract investigation.
-The [proposed Stage B plan](../plans/2026-11-12-sparrow-stage-b-contracts.md)
+The [Stage B plan](../plans/2026-11-12-sparrow-stage-b-contracts.md)
 implements that bounded first pass; Task 1 prepared local fixtures on 2026-11-12,
-with no inference. See its execution checkpoint for evidence and gaps. Native numerical/
+and Task 2 passed 46 synthetic geometry/accounting tests, with no inference.
+See its execution checkpoints for evidence and gaps. Native numerical/
 tiling equivalence remains explicitly untested until the native reference is run.
 Stage A is complete. The user supplied a matching bundle byte size, successful
 remote bundle checksum and extraction/verification output for all 171 expected
