@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved through Stage A Task 3; Tasks 1–3 complete, Task 3 complete 2026-11-12 awaiting review. Stage A partial; Task 4 and later stages unexecuted.
+**Status:** Approved; Stage A partial/blocked 2026-11-12. Tasks 1–3 and Task 4 local deliverables complete; independent backup/restore pending. Stage B and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -528,14 +528,14 @@ Ignored local evidence is not backed up by Git. Stage A must record a user-selec
 private backup destination, produce a checksum-verified portable evidence bundle,
 and verify a restore before treating evidence as backed up or ready for another
 machine. The destination is currently **pending** at the user's request. Their
-instructions to proceed with Tasks 1–3 authorize source/metadata inspection,
+instructions to proceed with Tasks 1–4 authorize source/metadata inspection,
 DMD-only acquisition, isolated CPU inspection and unsent provenance/rights drafts
-with workstation-only evidence;
+and Task 4 local freeze/bundle/restore rehearsal with workstation-only evidence;
 they do not authorize external transfers or waive the verified backup/restore
 completion gate. Further execution requires
 destination selection or an explicit extension of that exception. Do not transfer
 evidence while it is pending. Execution records and the candidate/rights findings
-are in the [Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-3-execution-record--2026-11-12).
+are in the [Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-4-local-handoff--2026-11-12).
 Exclude virtual environments, downloaded interpreters and tool caches from the bundle; reconstruct the target
 runtime separately from recorded locks and platform information.
 
@@ -597,12 +597,12 @@ Record these as a documentation handoff; this Scoutbot change does not edit that
 
 ## 6. Approval and unresolved prerequisites
 
-The user's explicit instructions to proceed authorized Stage A Tasks 1–3 in turn;
+The user's explicit instructions to proceed authorized Stage A Tasks 1–4 in turn;
 the approved text/revision digests and instruction dates are preserved in private
 evidence. Task 2 acquired only DMD artifacts and installed a separate CPU runtime;
 Task 3 inspected candidate metadata/terms and prepared unsent requests. No model
 inference/export or production adoption is authorized by those instructions.
-Task 4 awaits review and resolution of the pending backup/completion gate.
+Task 4 finalizes the local evidence; independent backup/completion remains pending.
 An untracked/staged file alone is not approval or backup; the user handles staging
 and commits. Initial proposal preparation itself did not acquire model artifacts
 or change inference dependencies.
@@ -629,6 +629,82 @@ to `Approved; Stage A complete YYYY-MM-DD` only when Stage A's completion checks
 have passed. If work is incomplete, use `Approved; Stage A partial/blocked` with
 the outcome/date instead. Record remaining candidate limitations and do not imply
 approval or completion of Stages B–E or production adoption.
+
+## 7. Stage A findings — 2026-11-12
+
+**Outcome:** prepare a separate DMD-only box/geometry contract investigation.
+Stage A remains partial because no independent backup destination was selected.
+Per-route `ready` means prepared for engineering contract checks; it does not
+authorize Stage B, establish accuracy/parity or approve production adoption.
+
+The private revision `2026-11-11-stage-a-r1` preserves 66 hashed source records,
+five model/archive/manifest/label artifacts and the detailed report. Inventory
+SHA-256: `d0451a35f78e1763b53c2abe7d1f9fcb3de05c70f428acffca6757183c0c3b9e`.
+The 520478720-byte local TAR has SHA-256
+`984558f6c2f1bf02cd9c55c6419dbdc77639ea034beb610fa5b5852869dd7ed4`.
+All 171 checksum-covered files plus the checksum manifest were restored and
+verified locally. The portable bundle excludes virtual
+environments, downloaded interpreters and tool caches. Local restore results and
+bundle digest are recorded outside the frozen root; a same-workstation rehearsal
+does not satisfy independent backup/restore. Later corrections require a named
+new evidence revision; later transfer receipts must not alter the frozen files.
+A fresh final review found and corrected a manifest-verification gap; a regression
+now rejects coordinated source/restore edits, including a rewritten receipt,
+against the unchanged TAR. The engine's separate `no_checksum` finding remains.
+
+| Route | Contract-readiness decision | Remaining limitation |
+| --- | --- | --- |
+| DMD / SPARROW CPU | Ready | Separate plan/imagery authorization and whole-stage backup gate remain; no execution/parity/adoption claim |
+| Native DMD reference | Blocked | Checkpoint/reference identified; native RF-DETR environment not provisioned/verified |
+| Scoutbot v3 native | Blocked | Registered checkpoint file absent; artifact-specific weight rights unresolved |
+| Native HerdNet, HerdNet/SPARROW, OWL, OWL-D, v3 ONNX/SPARROW | Deferred | Preserve exact-checkpoint rights, geometry, parent/export, hardware and budget conditions |
+| WildlifeMapper, MMLA, DuckNet, DeepForest-bird | Excluded | Scope unchanged; literature comparison only where already recorded |
+
+Verified DMD evidence:
+
+- Zenodo [record 23992557](https://zenodo.org/records/23992557), zoo v0.33.0;
+  ZIP SHA-256 `ad9b190dbf73efabb8b830073fa5d9852dac80ecb59b868303eb46a3a958fc58`.
+  The acquired native [release v1.1](https://github.com/ConservationDronesAI/DroneMegaDetector/releases/tag/v1.1)
+  checkpoint SHA-256 is `a50d654c2c5b2739bf0874450a834bcc2a6190eb72eba31f926294e3d2f44c01`;
+  ONNX SHA-256 is `1f8a6d14c438b54f119f32b13f0ba736ade88937c71f70b8fb59a27d5a4b4883`.
+  Supplied parent/output provenance matches those bytes; conversion is not reproduced.
+- Python 3.11.15, CPU SPARROW 0.1.32 and ORT 1.25.1 installed in isolation.
+  The wheel's zoo default is `23492166`, unlike pinned source `23992557`; use the
+  explicit record and model directory. No native build-commit attestation was found.
+- The unchanged manifest lacks ONNX checksum/size fields: the engine returns
+  `no_checksum`, not `ok`. Publisher archive/checkpoint checks, the provenance ONNX
+  hash and independent file hashes are separate coverage. A copied package was
+  inspected under verified network denial; offline inference remains untested.
+- The package declares FP32, static 1280-square ImageNet/RGB input, top 300,
+  single-image resize and threshold 0.2. The pinned native batch script's tiled
+  mode uses 100-pixel overlap, threshold 0.005 and merge NMS 0.5. Align settings
+  and inspect graph contracts before comparing outputs; retain full-frame and
+  externally tiled paths as separate configurations.
+
+DMD's identified MIT artifacts permit this investigation under their attribution
+terms. KAZA weight permission remains unverified independently of Scoutbot code.
+Native HerdNet's collection CC BY versus model-specific noncommercial statements
+remain unresolved; the general file is not established as an oblique-study model.
+Restricted OWL/HerdNet variants cannot be unrestricted contractor defaults.
+The KAZA/HerdNet contact requests remain unsent. Unknown training angle/optics
+and the distinction between family/study evidence and exact weights remain explicit.
+
+**Provisional ownership recommendation:** Scoutbot retains backend selection,
+local registry binding, native KAZA behavior and CLI compatibility. Reusable
+runtime-worker logic belongs in a `workflow-modules` importable package/engine
+with a thin runner; wrapper-specific translation belongs in its adapters.
+`pipeline-design` retains canonical point/provenance and WISDAM display-box policy.
+Generic SPARROW packaging/conversion corrections belong upstream. Exact package
+names and production ownership need review after B–E; no worker is implemented here.
+
+The separate Stage B plan should cover authorized unlabelled frames and synthetic
+dimensions/EXIF/labels/empty/error/edge/seam/dense-target checks, including DMD
+full-frame versus outer-tile reconstruction. Use measured/approximate geometry
+only when justified; otherwise mark regional behavior untested. No independent
+animal labels are needed for these contract checks. Before native comparison,
+provision/pin its environment separately. Point models, numerical tolerances,
+offline inference, recovery and ecological transfer remain later-stage work.
+The independent resume-identity bug remains open on Scoutbot's roadmap.
 
 ## Appendix A. Metadata and geometry preparation
 

@@ -7,7 +7,7 @@
 > pushes, and tags. Stop at each task's review checkpoint with a suggested commit
 > message; do not proceed to the next task until the user has reviewed the result.
 
-**Status:** Tasks 1–3 complete; Task 3 complete 2026-11-12, awaiting user review. Task 4 unexecuted.
+**Status:** Tasks 1–3 complete; Task 4 local deliverables complete 2026-11-12. Task 4/Stage A partial/blocked pending independent backup destination and verified stored-copy restore. Stage B unstarted.
 
 **Execution prerequisites:** The user approved the current spec for Task 1 by
 instructing “Proceed with task 1 of the plan.” Their earlier instruction to record
@@ -17,7 +17,9 @@ workstation-only evidence. The user's subsequent “Proceed with task 2” exten
 that exception to Task 2's DMD-only acquisition and isolated CPU inspection.
 The user's “Proceed with task 3” extends the exception to candidate metadata,
 rights inspection and unsent contact drafts, with no new model acquisition.
-No external transfer is authorized. Task 4 awaits review;
+The user's “Proceed with task 4” extends the exception to local finalization,
+freeze, bundle creation and a local restore rehearsal. No external transfer is
+authorized. Independent backup/restore is still required for completion;
 storage selection remains a prerequisite for further execution unless the user
 explicitly extends the exception. Verified independent backup/restore remains a
 Stage A completion gate.
@@ -534,7 +536,8 @@ for all other candidates; produces explicit candidate decisions and open request
 
 ### Task 3 execution record — 2026-11-12
 
-The candidate matrix is complete for this inspection stage: 12 routes/exclusions,
+This historical Task 3 record was accepted by the instruction to proceed with
+Task 4. The candidate matrix contains 12 routes/exclusions,
 66 hashed source records and the same five artifact records as Task 2. No new
 model was acquired, loaded, deserialized or exported. Final Stage A readiness,
 freeze, backup and Stage B handoff remain Task 4; no candidate is marked adopted.
@@ -606,7 +609,7 @@ plan's completed checkboxes and any spec evidence corrections supported by resul
 **Interfaces:** Consumes all prior evidence; produces an immutable inventory and
 explicit Stage B handoff. Stage B does not begin under this plan.
 
-- [ ] **Step 1: Write the per-candidate gate decision.** `ready` requires identified
+- [x] **Step 1: Write the per-candidate gate decision.** `ready` requires identified
   engine/runtime assets, verified package bytes, permitted investigation use, and
   no unresolved setup blocker for the declared route. Missing training optics do
   not alone block engineering; missing execution artifacts or unresolved research
@@ -614,14 +617,14 @@ explicit Stage B handoff. Stage B does not begin under this plan.
   budget/hardware lanes, and `excluded` for deliberate scope exclusions. Record
   separately that Stage A readiness is not production-license approval, model
   accuracy, point-contract acceptance, runtime parity, or offline inference proof.
-- [ ] **Step 2: Finalize the sanitized report.** Include scope/pins, host/runtime
+- [x] **Step 2: Finalize the sanitized report.** Include scope/pins, host/runtime
   inspection, DMD effective settings, checksum coverage, native-to-export mapping,
   candidate training/rights matrix, contact request status, exclusions and blockers.
   Stage B handoff names the exact package/source reference and defaults, evidence
   locations by logical ID, permitted use, and all later-stage limitations. Keep
   the detailed report at `<root>/stage-a-report.md`; publish only its verified,
   sanitized conclusions in a dated Stage A findings subsection of the existing spec.
-- [ ] **Step 3: Freeze the private evidence.** Hash all snapshots, archives,
+- [x] **Step 3: Freeze the private evidence.** Hash all snapshots, archives,
   extracted assets, runtime requirement/inspection files, check results, and
   one-off inspection scripts into `checks/files.sha256` with
   paths relative to the root, excluding this checksum file, the mutable venv and
@@ -631,7 +634,7 @@ explicit Stage B handoff. Stage B does not begin under this plan.
   `checks/inventory.sha256`, and record that digest in the local report and spec
   summary. Corrected inventories become a new revision with a new digest; never silently mutate a
   frozen inventory.
-- [ ] **Step 4: Verify isolation and documentation.** Compare Task 1 before-state
+- [x] **Step 4: Verify isolation and documentation.** Compare Task 1 before-state
   hashes/package list: project dependency files, Scoutbot environment, registry,
   upstream checkouts, `~/.sparrow-engine`, and the prior SPARROW directory override
   must remain unchanged at the recorded before-state coverage. Report any directory
@@ -641,7 +644,7 @@ explicit Stage B handoff. Stage B does not begin under this plan.
   Run `git diff --check` for tracked edits and
   check new Markdown files for trailing whitespace. No inference tests or full
   Scoutbot test suite are required because runtime/product code is unchanged.
-- [ ] **Step 5: Documentation pass.** Review README, installation, usage,
+- [x] **Step 5: Documentation pass.** Review README, installation, usage,
   configuration, models, performance, development, security, roadmap and changelog.
   Stage A produces research evidence only: update the local report, add the
   sanitized spec summary, and correct supported claims; record why user-facing
@@ -653,19 +656,66 @@ explicit Stage B handoff. Stage B does not begin under this plan.
   pass. Otherwise use `Approved; Stage A partial/blocked` and state the date and
   incomplete work. Never leave completed findings under a `Proposed` status or
   imply approval/completion of later stages.
-- [ ] **Step 6: Final review checkpoint.** Present the report, inventory digest,
+- [x] **Step 6: Prepare the final review checkpoint.** Present the report, inventory digest,
   `ready`/blocked/deferred decisions, remaining contact/hardware/rights questions,
   and a recommended scope for a separate Stage B plan. Suggested commit message:
   `Document SPARROW Stage A inventory and readiness findings`.
 
 ### Private evidence backup and cross-machine handoff
 
-The backup destination is **pending** at the user's request. Tasks 1–3 proceeded
+The backup destination is **pending** at the user's request. Tasks 1–4 proceeded
 under the explicitly recorded exceptions above. Further
 execution requires destination selection or an explicit extension of that
 exception; no transfer is authorized while it is pending. Record the target and
 approved file scope in `storage-plan.json`. Verified backup/restore is still
 required before marking Stage A complete.
+
+- [ ] Select independent private storage, approve transfer scope, compare the
+  stored bundle checksum and verify a restore from that independent stored copy.
+  A local TAR/restore rehearsal cannot check off this completion gate.
+
+### Task 4 local handoff — 2026-11-12
+
+Local decisions/report/freeze/bundle checks are separate from the pending
+independent-backup gate above. The final inventory and its digest are summarized
+in the spec's dated Stage A findings; the detailed report stays private. There
+are 66 sources, five artifacts and 12 candidate/exclusion rows. Only DMD/SPARROW
+is ready for proposed contract checks. Native DMD needs a verified native
+reference environment; native v3 needs its missing file and confirmed rights.
+Five optional/restricted routes are deferred; four exclusions remain unchanged.
+Readiness does not authorize Stage B or establish parity/accuracy/adoption.
+
+Frozen revision `2026-11-11-stage-a-r1` inventory SHA-256:
+`d0451a35f78e1763b53c2abe7d1f9fcb3de05c70f428acffca6757183c0c3b9e`.
+The local TAR is 520478720 bytes, SHA-256
+`984558f6c2f1bf02cd9c55c6419dbdc77639ea034beb610fa5b5852869dd7ed4`;
+171 checksum-covered files plus the checksum manifest passed a fresh local
+restore. The receipt is outside the frozen root and explicitly records no
+independent copy/restore, no external transfer and no Stage A completion.
+Pre-freeze integrity/isolation checks passed 32/32. Fresh final review's important
+manifest-anchor gap was reproduced and fixed: valid bundles pass, coordinated
+source/restore/manifest edits (even with a rewritten receipt) fail against the
+original TAR. Stale DMD Task 3 unknown text was corrected in the final inventory
+pass. The SPARROW package was not repaired; its `no_checksum` finding is intact.
+
+Proposed next scope is a separate DMD-only Stage B plan for authorized unlabelled
+imagery plus synthetic contract fixtures, including explicit single-resize versus
+outer-tiling handling. Preserve `no_checksum` as an engine finding; use the
+independently verified bytes without silently editing the package. All point
+semantics, source/export tolerances, offline inference and recovery conclusions
+remain later-stage work. Ownership routing is provisional: Scoutbot-specific
+bindings in Scoutbot; reusable worker/package and thin runner in workflow-modules;
+canonical point/provenance policy in pipeline-design; generic packaging issues
+upstream. The investigation directory establishes no permanent ownership.
+
+Freeze dependency order: finalize inventory, compute its digest, put that digest
+in the final report, then generate `checks/files.sha256` over the fixed portable
+files, including the inventory/digest/report. Do not embed report/manifest hashes
+back into the inventory. Freeze receipts, TAR, local restore and subsequent
+verification outputs live outside the evidence root; later corrections require
+an explicit new revision. Preserve the current frozen pending-storage record;
+later destination/transfer/independent-restore results belong in a new external
+receipt. No frozen collector/audit is rerun to mutate evidence.
 
 After Task 4 Step 3 freezes the inventory, and before its final status/completion
 check, create a revisioned TAR bundle outside the root. Include inventory/digests,
