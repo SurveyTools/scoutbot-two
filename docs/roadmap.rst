@@ -33,6 +33,8 @@ Current priorities
 
 3. **Pipeline integration stability**
 
+   * **High priority:** bind resumable output to model and run configuration so changing
+     ``v3`` to ``v3-cls`` cannot silently reuse prior results (see `Run identity for resumable batches`_)
    * define the output schema compatibility policy for pipeline consumers
    * finish the ``loc`` wrapper removal without breaking compatibility
    * continue shaping the survey-level registry contract in ``pipeline-design``
@@ -167,6 +169,35 @@ deliberate rather than reactive.
 
 Compatibility and platform support
 -----------------------------------
+
+Run identity for resumable batches
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**Status:** planned
+
+**Priority:** high — existing correctness bug, independent of SPARROW integration.
+
+Resume currently recognizes successful records by ``filepath`` alone
+(``scoutbot/_batch_mp.py::_load_processed``, used by both execution modes).
+Running ``v3`` and then ``v3-cls`` on the same image paths and output file can
+silently skip the second run without checking the model or inference settings.
+Threshold, tiling, backend, or changed input content can cause similar ambiguity.
+
+Specify and implement a run-identity contract covering input identity, model artifact
+hash, effective inference configuration, backend/runtime identity, and schema version.
+Reject incompatible resume attempts before filtering images or appending results.
+Define an explicit compatibility policy for existing JSONL files without an identity;
+do not silently treat them as matching a new run. Keep this work separately scoped
+from adding any model backend.
+
+Required verification includes sequential and multiprocess resume, unchanged-run
+reuse, ``v3`` versus ``v3-cls``, changed checkpoint/threshold/tiling/input content,
+failed-image retries, and legacy files. Preserve existing output write integrity.
+
+The proposed SPARROW investigation
+(``docs/specs/2026-11-11-sparrow-backend-investigation-design.md``, Stage D) must
+use a separate fingerprinted output directory per run until this production fix
+lands; the investigation does not implement or close this roadmap item.
 
 Output schema stability
 ~~~~~~~~~~~~~~~~~~~~~~~
