@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved; Stage A partial/blocked 2026-11-12. Tasks 1–3 and Task 4 local deliverables complete; independent backup/restore pending. Stage B and later stages unexecuted.
+**Status:** Approved; Stage A complete 2026-11-12. Tasks 1–4 complete, including user-verified remote bundle checksum and all 171 restored-file checks. Stage B and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -527,14 +527,19 @@ outside public source control. Store minimal distributable reproductions separat
 Ignored local evidence is not backed up by Git. Stage A must record a user-selected
 private backup destination, produce a checksum-verified portable evidence bundle,
 and verify a restore before treating evidence as backed up or ready for another
-machine. The destination is currently **pending** at the user's request. Their
+machine. The destination was **pending** at freeze, as requested. The user has
+since reported that notes are backed up and copied to a remote. Their terminal
+listing confirms the frozen bundle's byte size and its checksum command returned
+`OK`. Their subsequent extraction/checksum output passed for all 171 expected
+files, closing the independent backup/restore gate. The agent matched that output
+to the frozen manifest; remote operations were performed by the user.
+The completion receipt is outside the frozen root, preserving its
+as-of-freeze pending-storage snapshot. Their
 instructions to proceed with Tasks 1–4 authorize source/metadata inspection,
 DMD-only acquisition, isolated CPU inspection and unsent provenance/rights drafts
 and Task 4 local freeze/bundle/restore rehearsal with workstation-only evidence;
-they do not authorize external transfers or waive the verified backup/restore
-completion gate. Further execution requires
-destination selection or an explicit extension of that exception. Do not transfer
-evidence while it is pending. Execution records and the candidate/rights findings
+they do not authorize agent-initiated external transfers. Any future agent remote
+access/transfer still requires a specified target and scope. Execution records and the candidate/rights findings
 are in the [Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-4-local-handoff--2026-11-12).
 Exclude virtual environments, downloaded interpreters and tool caches from the bundle; reconstruct the target
 runtime separately from recorded locks and platform information.
@@ -602,7 +607,8 @@ the approved text/revision digests and instruction dates are preserved in privat
 evidence. Task 2 acquired only DMD artifacts and installed a separate CPU runtime;
 Task 3 inspected candidate metadata/terms and prepared unsent requests. No model
 inference/export or production adoption is authorized by those instructions.
-Task 4 finalizes the local evidence; independent backup/completion remains pending.
+Task 4 is complete: local evidence is frozen and the user supplied successful
+remote bundle checksum and all restored-file checks, matched to the frozen manifest.
 An untracked/staged file alone is not approval or backup; the user handles staging
 and commits. Initial proposal preparation itself did not acquire model artifacts
 or change inference dependencies.
@@ -633,7 +639,11 @@ approval or completion of Stages B–E or production adoption.
 ## 7. Stage A findings — 2026-11-12
 
 **Outcome:** prepare a separate DMD-only box/geometry contract investigation.
-Stage A remains partial because no independent backup destination was selected.
+Stage A is complete. The user supplied a matching bundle byte size, successful
+remote bundle checksum and extraction/verification output for all 171 expected
+files. The agent checked complete path coverage against the frozen manifest.
+A new external completion receipt records that evidence; the original
+pending-storage record remains an unchanged historical snapshot.
 Per-route `ready` means prepared for engineering contract checks; it does not
 authorize Stage B, establish accuracy/parity or approve production adoption.
 
@@ -646,15 +656,16 @@ All 171 checksum-covered files plus the checksum manifest were restored and
 verified locally. The portable bundle excludes virtual
 environments, downloaded interpreters and tool caches. Local restore results and
 bundle digest are recorded outside the frozen root; a same-workstation rehearsal
-does not satisfy independent backup/restore. Later corrections require a named
-new evidence revision; later transfer receipts must not alter the frozen files.
+does not alone satisfy independent backup/restore. That gate was subsequently
+closed by the user's remote checksum and restore results. Later corrections
+require a named new evidence revision; receipts must not alter the frozen files.
 A fresh final review found and corrected a manifest-verification gap; a regression
 now rejects coordinated source/restore edits, including a rewritten receipt,
 against the unchanged TAR. The engine's separate `no_checksum` finding remains.
 
 | Route | Contract-readiness decision | Remaining limitation |
 | --- | --- | --- |
-| DMD / SPARROW CPU | Ready | Separate plan/imagery authorization and whole-stage backup gate remain; no execution/parity/adoption claim |
+| DMD / SPARROW CPU | Ready | Separate plan/imagery authorization remains; no execution/parity/adoption claim |
 | Native DMD reference | Blocked | Checkpoint/reference identified; native RF-DETR environment not provisioned/verified |
 | Scoutbot v3 native | Blocked | Registered checkpoint file absent; artifact-specific weight rights unresolved |
 | Native HerdNet, HerdNet/SPARROW, OWL, OWL-D, v3 ONNX/SPARROW | Deferred | Preserve exact-checkpoint rights, geometry, parent/export, hardware and budget conditions |

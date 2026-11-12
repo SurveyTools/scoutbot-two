@@ -7,22 +7,15 @@
 > pushes, and tags. Stop at each task's review checkpoint with a suggested commit
 > message; do not proceed to the next task until the user has reviewed the result.
 
-**Status:** Tasks 1–3 complete; Task 4 local deliverables complete 2026-11-12. Task 4/Stage A partial/blocked pending independent backup destination and verified stored-copy restore. Stage B unstarted.
+**Status:** Tasks 1–4 and Stage A complete 2026-11-12. Remote bundle checksum and all 171 restored-file checks passed in user-provided terminal evidence, matched against the frozen manifest. Stage B unstarted.
 
-**Execution prerequisites:** The user approved the current spec for Task 1 by
-instructing “Proceed with task 1 of the plan.” Their earlier instruction to record
-the backup destination as pending remains in force. Task 1 therefore has an
-explicitly recorded storage exception: metadata/source inspection proceeds with
-workstation-only evidence. The user's subsequent “Proceed with task 2” extends
-that exception to Task 2's DMD-only acquisition and isolated CPU inspection.
-The user's “Proceed with task 3” extends the exception to candidate metadata,
-rights inspection and unsent contact drafts, with no new model acquisition.
-The user's “Proceed with task 4” extends the exception to local finalization,
-freeze, bundle creation and a local restore rehearsal. No external transfer is
-authorized. Independent backup/restore is still required for completion;
-storage selection remains a prerequisite for further execution unless the user
-explicitly extends the exception. Verified independent backup/restore remains a
-Stage A completion gate.
+**Execution authorization and completion:** The user authorized Tasks 1–4 in
+sequence while backup details remained pending. Those exceptions covered only
+the respective inspection/acquisition/local-finalization scopes. The user then
+backed up notes remotely and supplied a successful bundle checksum and all 171
+restored-file results; these close the completion gate. Approvals/digests and
+external completion receipts preserve the history without modifying frozen r1.
+No Stage B execution or agent-initiated remote access/transfer is authorized.
 
 **Goal:** Produce an auditable Stage A inventory and a per-candidate readiness
 decision, with DroneMegaDetector artifacts prepared for Stage B where available.
@@ -64,11 +57,13 @@ Stage A, candidate order/exclusions, licensing gate, and Appendices A/B.
   automatically; prepare a request for the user to route.
 - Public evidence contains no credentials, personal contact details, absolute
   workstation paths, survey locations, imagery, or model binaries.
-- Private evidence is ignored by Git and currently has **no selected backup
-  destination**. Record `backup_destination: pending` until the user supplies one;
-  further execution requires that selection unless explicitly excepted by the
-  user. Tasks 1–3 exceptions are recorded above. Use the backup/transfer
-  procedure below,
+- Private evidence is ignored by Git. Backup details were **pending at freeze**;
+  the user has supplied a remote bundle listing and successful checksum output;
+  all 171 remote restored-file checks also passed. Preserve the frozen
+  `backup_destination: pending` snapshot;
+  new agent remote actions require a specified target/scope. The completion
+  verification is recorded externally. Tasks 1–4 exceptions are recorded above. Use the
+  backup/transfer procedure below,
   never an assumed cloud destination or an implicit copy to another local folder.
 - Stage A is provisionally **half a day (four focused hours)**: approximately
   45/90/60/45 minutes for
@@ -663,21 +658,30 @@ explicit Stage B handoff. Stage B does not begin under this plan.
 
 ### Private evidence backup and cross-machine handoff
 
-The backup destination is **pending** at the user's request. Tasks 1–4 proceeded
-under the explicitly recorded exceptions above. Further
-execution requires destination selection or an explicit extension of that
-exception; no transfer is authorized while it is pending. Record the target and
-approved file scope in `storage-plan.json`. Verified backup/restore is still
-required before marking Stage A complete.
+The destination was **pending** at freeze, at the user's request. The user has
+since confirmed that notes are backed up and copied to a remote. A new external
+receipt records this report; the frozen storage plan/inventory remain unchanged.
+The user's subsequent terminal listing and `shasum` output confirm bundle
+inclusion, matching byte size and successful stored-copy checksum. Their subsequent
+restore output passed all 171 expected files; the agent matched every reported
+path against the frozen manifest. Tasks 1–4 proceeded under the
+explicitly recorded exceptions above.
+Further agent-initiated remote access/transfer needs a specified target and scope.
+Record any new destination/scope and verification results in an external receipt;
+do not rewrite the frozen `storage-plan.json` snapshot. Verified backup/restore
+has now satisfied the completion gate, as recorded in the external completion receipt.
 
-- [ ] Select independent private storage, approve transfer scope, compare the
-  stored bundle checksum and verify a restore from that independent stored copy.
-  A local TAR/restore rehearsal cannot check off this completion gate.
+- [x] Record the user's report that notes are backed up and copied to a remote.
+- [x] Confirm remote frozen-bundle inclusion and stored-copy checksum from the
+  user's matching byte-size listing and successful `shasum` output.
+- [x] Verify a restore from that independent stored copy against
+  `checks/files.sha256`: user output contains every expected path exactly once,
+  all 171 `OK`, with no missing or failed entries.
 
 ### Task 4 local handoff — 2026-11-12
 
-Local decisions/report/freeze/bundle checks are separate from the pending
-independent-backup gate above. The final inventory and its digest are summarized
+Local decisions/report/freeze/bundle checks and the subsequent user-verified
+independent-backup gate above are complete. The final inventory and its digest are summarized
 in the spec's dated Stage A findings; the detailed report stays private. There
 are 66 sources, five artifacts and 12 candidate/exclusion rows. Only DMD/SPARROW
 is ready for proposed contract checks. Native DMD needs a verified native
@@ -691,7 +695,10 @@ The local TAR is 520478720 bytes, SHA-256
 `984558f6c2f1bf02cd9c55c6419dbdc77639ea034beb610fa5b5852869dd7ed4`;
 171 checksum-covered files plus the checksum manifest passed a fresh local
 restore. The receipt is outside the frozen root and explicitly records no
-independent copy/restore, no external transfer and no Stage A completion.
+independent copy/restore, no external transfer and no Stage A completion at freeze.
+The later external `r1.completion-2026-11-12.json` receipt records the user's
+successful remote checksum/restore and current Task 4/Stage A completion; the
+frozen as-of-freeze status and original local receipt remain unchanged.
 Pre-freeze integrity/isolation checks passed 32/32. Fresh final review's important
 manifest-anchor gap was reproduced and fixed: valid bundles pass, coordinated
 source/restore/manifest edits (even with a rewritten receipt) fail against the
