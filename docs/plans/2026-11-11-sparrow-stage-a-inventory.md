@@ -7,7 +7,7 @@
 > pushes, and tags. Stop at each task's review checkpoint with a suggested commit
 > message; do not proceed to the next task until the user has reviewed the result.
 
-**Status:** Task 1 complete 2026-11-11; Task 2 complete 2026-11-12, awaiting user review. Tasks 3–4 unexecuted.
+**Status:** Tasks 1–3 complete; Task 3 complete 2026-11-12, awaiting user review. Task 4 unexecuted.
 
 **Execution prerequisites:** The user approved the current spec for Task 1 by
 instructing “Proceed with task 1 of the plan.” Their earlier instruction to record
@@ -15,7 +15,9 @@ the backup destination as pending remains in force. Task 1 therefore has an
 explicitly recorded storage exception: metadata/source inspection proceeds with
 workstation-only evidence. The user's subsequent “Proceed with task 2” extends
 that exception to Task 2's DMD-only acquisition and isolated CPU inspection.
-No external transfer is authorized. Tasks 3–4 await review;
+The user's “Proceed with task 3” extends the exception to candidate metadata,
+rights inspection and unsent contact drafts, with no new model acquisition.
+No external transfer is authorized. Task 4 awaits review;
 storage selection remains a prerequisite for further execution unless the user
 explicitly extends the exception. Verified independent backup/restore remains a
 Stage A completion gate.
@@ -63,7 +65,7 @@ Stage A, candidate order/exclusions, licensing gate, and Appendices A/B.
 - Private evidence is ignored by Git and currently has **no selected backup
   destination**. Record `backup_destination: pending` until the user supplies one;
   further execution requires that selection unless explicitly excepted by the
-  user. Tasks 1–2 exceptions are recorded above. Use the backup/transfer
+  user. Tasks 1–3 exceptions are recorded above. Use the backup/transfer
   procedure below,
   never an assumed cloud destination or an implicit copy to another local folder.
 - Stage A is provisionally **half a day (four focused hours)**: approximately
@@ -395,8 +397,8 @@ checkpoint fingerprint. No inference calls.
 
 ### Task 2 execution record — 2026-11-12
 
-Acquisition/inspection is complete, with the findings below preserved for review.
-Tasks 3–4 remain unexecuted; there is no final Stage A readiness/adoption decision.
+This historical acquisition/inspection record was accepted by the user's
+instruction to proceed with Task 3. There is no final Stage A readiness/adoption decision.
 The inventory contains 44 source records and five artifact records; all nine
 extracted package files have independent hashes. Provenance/license documents
 are recorded as sources. The inventory remains mutable until Task 4.
@@ -468,7 +470,7 @@ report's candidate matrix. No additional default model downloads.
 **Interfaces:** Consumes Task 2 evidence for DMD and Task 1 static source evidence
 for all other candidates; produces explicit candidate decisions and open requests.
 
-- [ ] **Step 1: Inventory cached Scoutbot v3 read-only.** Use the existing project
+- [x] **Step 1: Inventory cached Scoutbot v3 read-only.** Use the existing project
   interpreter through `uv run --no-sync python ...`, without dependency syncing.
   Resolve the configured
   OSW registry/models location using `scoutbot.registry.paths` and inspect only
@@ -476,7 +478,7 @@ for all other candidates; produces explicit candidate decisions and open request
   If available, record model hash and effective defaults from pinned source;
   distinguish registry declarations from the actual file fingerprint. An absent
   cache is a visible gap, not permission to fetch another default model.
-- [ ] **Step 2: Complete training-geometry fields for each candidate.** Use the
+- [x] **Step 2: Complete training-geometry fields for each candidate.** Use the
   spec's Appendix A and exact checkpoint sources. Preserve source URLs/commits,
   dates and unknowns. Native HerdNet general and the Uganda/Comoé fine-tuned study
   models are distinct identities; published oblique results are not attached to
@@ -498,14 +500,14 @@ for all other candidates; produces explicit candidate decisions and open request
   entry declare CC BY-NC-SA 4.0/noncommercial restrictions. Mark compatibility
   unresolved and seek owner clarification through the user; do not choose the
   less restrictive label or attach oblique-study provenance to this general model.
-- [ ] **Step 3: Draft the KAZA provenance request.** Ask for camera angle/range and
+- [x] **Step 3: Draft the KAZA provenance request.** Ask for camera angle/range and
   convention, platform/sensor/pixel dimensions, lens/focal length, height/GSD,
   training split/geography, source checkpoint lineage, and weight usage rights.
   Set delivery status `not_sent`; give it to the user to route. Unanswered
   geometry questions limit later transfer claims without blocking DMD inspection.
   Include a separate HerdNet owner-clarification question citing the conflicting
   publisher and model-specific license statements from Step 2; do not send it.
-- [ ] **Step 4: Apply the licensing gate.** Record DMD's actual package/source
+- [x] **Step 4: Apply the licensing gate.** Record DMD's actual package/source
   terms; assess KAZA weights independently of Scoutbot's code license. Record
   CC BY-NC-SA and hosting restrictions for OWL/OWL-D/HerdNet. Classify broad
   commercial-audience compatibility as compatible, incompatible, or unresolved,
@@ -513,7 +515,7 @@ for all other candidates; produces explicit candidate decisions and open request
   ambiguous intended use by assuming that all conservation work is noncommercial.
   Carry the native HerdNet publisher/license conflict from Step 2 into this gate;
   an identifiable available checkpoint does not by itself resolve its permitted use.
-- [ ] **Step 5: Record access and hardware status for deferred candidates.** Preserve
+- [x] **Step 5: Record access and hardware status for deferred candidates.** Preserve
   the spec's anonymous HEAD evidence as header-only, not completed downloads.
   Inspect the downloader's no-login flow and note any updated access terms.
   OWL-D remains deferred pending permitted use, Linux/CUDA and later budget;
@@ -521,14 +523,80 @@ for all other candidates; produces explicit candidate decisions and open request
   HerdNet's SPARROW audit and v3 ONNX export remain optional later lanes. Record
   exclusions without re-opening WildlifeMapper's artifact search or adding bird
   and livestock benchmarks.
-- [ ] **Step 6: Verify matrix completeness manually.** Every planned route and
+- [x] **Step 6: Verify matrix completeness manually.** Every planned route and
   exclusion appears once; every asserted fact has a source; every null has an
   unknown reason; restricted/deferred rows are not described as ready/adopted.
   A source-checkpoint/export relationship still unknown must explicitly block
   later parity claims even when known engine bytes permit Stage B contract checks.
-- [ ] **Step 7: Review checkpoint.** Show the candidate table, permitted-use scope,
+- [x] **Step 7: Prepare the review checkpoint.** Show the candidate table, permitted-use scope,
   contact draft and blockers. Suggested commit message:
   `Record candidate provenance, licensing gates and deferrals`.
+
+### Task 3 execution record — 2026-11-12
+
+The candidate matrix is complete for this inspection stage: 12 routes/exclusions,
+66 hashed source records and the same five artifact records as Task 2. No new
+model was acquired, loaded, deserialized or exported. Final Stage A readiness,
+freeze, backup and Stage B handoff remain Task 4; no candidate is marked adopted.
+
+**KAZA blocker:** `scoutbot-v3` is registered, but its configured checkpoint file
+is absent. The entry and pinned config declare MD5
+`c4954cd3957b286913c886c4219cd6c5`; neither is an actual-file fingerprint.
+No fetch or registration was attempted. The pure registry path resolver was
+loaded directly to avoid parent-package logging/runtime initialization; source
+defaults were read from the pinned `CONFIGS` literal. Defaults remain 512-pixel
+tiles, 25% overlap, threshold 0.45, no standard prediction and class-agnostic merge.
+
+No artifact-specific KAZA weight/data/backbone/export grant was established.
+Scoutbot's Apache-2.0 code license and the installed Ultralytics code distribution's
+AGPL-3.0 declaration are separate evidence, not a KAZA weight license. Both the
+native reference and optional ONNX lane retain missing-parent/rights blockers.
+
+| Route | Broad-audience compatibility | Investigation disposition |
+| --- | --- | --- |
+| DMD native / SPARROW | Compatible under the identified MIT artifact terms | Primary preparation complete; final Task 4 gate pending; no parity/adoption conclusion |
+| Scoutbot v3 native | Unresolved weight rights | Reference blocked by missing configured file and rights evidence |
+| Native HerdNet general | Unresolved competing rights records | Identified metadata-only checkpoint; conditional Stage E comparator |
+| HerdNet SPARROW | Incompatible with unrestricted paid-contractor default | Optional/restricted; research eligibility and publisher conflict unresolved |
+| OWL SPARROW | Incompatible with unrestricted paid-contractor default | Optional/restricted; qualifying noncommercial research use conditional; exact legacy parent unresolved |
+| OWL-D SPARROW | Incompatible with unrestricted paid-contractor default | Deferred until DMD A–D, permitted use, verified Linux/CUDA target and budget; additional DINOv3 terms retained |
+| v3 ONNX/SPARROW | Unresolved weight/export rights | Optional investigation deferred; no export performed |
+| WildlifeMapper, MMLA, DuckNet, DeepForest-bird | Not reassessed; out of scope | Four exclusions retained without reopening artifact searches or benchmarks |
+
+The refreshed native HerdNet record still lists the general checkpoint at
+219941651 bytes, MD5 `fcc301fcb61d57579764891247de4b7b`, under collection-level
+CC BY 4.0. The upstream README restricts its two listed pretrained models to
+CC BY-NC-SA/academic research, and SPARROW explicitly applies those restrictions
+to its general model. The README-to-general-file scope and competing terms remain
+unresolved; no less restrictive interpretation was selected.
+
+Paper evidence is preserved with PDF hashes/pages: the Uganda study reports 45°
+oblique mounting, 24 MP Nikon cameras, 183 m AGL and inner/outer GSD 2.4/5.0 cm
+(PDF p. 3); Comoé reports 36.5° inclination, Nikon D5600 and 35 mm focal setting
+(PDF p. 3), with study-specific fine-tuning. Angle conventions/uncertainty and
+general-checkpoint mapping remain explicit unknowns. These are study records,
+not training facts assigned to the released general checkpoint.
+
+The supplied OWL-C/T paper mentions oblique Eikelboom benchmark imagery (PDF
+p. 4). Current general OWL-C/T/D release documentation says public overhead
+training data; neither identifies acquisition angle/optics for the selected legacy
+`OWL` export or establishes a per-source OWL-D camera inventory. Caribou-specific
+lens/benchmark facts were not attached to the general models. Native points,
+score semantics and PR #30's per-tile/synthetic-box limitations remain recorded.
+
+Each checkpoint has explicit training-angle, platform, sensor/pixels, lens,
+distortion, height/GSD and lineage fields, with sources/reasons for unknowns.
+The contact draft covers KAZA provenance/rights and separate HerdNet owner
+clarification; both requests remain `not_sent` for the user to route. Earlier
+restricted-package HEAD checks remain header-only evidence. No Linux/CUDA target
+or restricted-model provider execution was verified.
+
+Direct evidence and before-state checks pass at the original coverage. The
+registry, dependencies, Scoutbot environment, existing caches and upstream
+checkouts remain unchanged. Backup is pending under the user's Task 3 instruction;
+Task 4 and all model execution remain unstarted. Only the plan/spec status and
+research report change; product docs/changelog and the independent resume bug
+remain unchanged.
 
 ## Task 4: Freeze the Stage A result and hand off Stage B inputs
 
@@ -592,7 +660,7 @@ explicit Stage B handoff. Stage B does not begin under this plan.
 
 ### Private evidence backup and cross-machine handoff
 
-The backup destination is **pending** at the user's request. Tasks 1–2 proceeded
+The backup destination is **pending** at the user's request. Tasks 1–3 proceeded
 under the explicitly recorded exceptions above. Further
 execution requires destination selection or an explicit extension of that
 exception; no transfer is authorized while it is pending. Record the target and

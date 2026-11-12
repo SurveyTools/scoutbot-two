@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved through Stage A Task 2; Task 1 complete 2026-11-11, Task 2 complete 2026-11-12 awaiting review. Stage A partial; Tasks 3–4 and later stages unexecuted.
+**Status:** Approved through Stage A Task 3; Tasks 1–3 complete, Task 3 complete 2026-11-12 awaiting review. Stage A partial; Task 4 and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -528,13 +528,14 @@ Ignored local evidence is not backed up by Git. Stage A must record a user-selec
 private backup destination, produce a checksum-verified portable evidence bundle,
 and verify a restore before treating evidence as backed up or ready for another
 machine. The destination is currently **pending** at the user's request. Their
-instructions to proceed with Tasks 1 and 2 authorize source/metadata inspection,
-DMD-only acquisition and isolated CPU inspection with workstation-only evidence;
+instructions to proceed with Tasks 1–3 authorize source/metadata inspection,
+DMD-only acquisition, isolated CPU inspection and unsent provenance/rights drafts
+with workstation-only evidence;
 they do not authorize external transfers or waive the verified backup/restore
 completion gate. Further execution requires
 destination selection or an explicit extension of that exception. Do not transfer
-evidence while it is pending. Execution records and Task 2's package/runtime
-findings are in the [Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-2-execution-record--2026-11-12).
+evidence while it is pending. Execution records and the candidate/rights findings
+are in the [Stage A plan](../plans/2026-11-11-sparrow-stage-a-inventory.md#task-3-execution-record--2026-11-12).
 Exclude virtual environments, downloaded interpreters and tool caches from the bundle; reconstruct the target
 runtime separately from recorded locks and platform information.
 
@@ -596,18 +597,22 @@ Record these as a documentation handoff; this Scoutbot change does not edit that
 
 ## 6. Approval and unresolved prerequisites
 
-This document is awaiting the user's explicit approval before Stage A Task 1;
-planning/review requests do not constitute that approval. Once received, record
-the approval date and the approved spec digest/revision in the Stage A evidence,
-and set the status to `Approved; Stage A not started` before execution. The user
-handles staging and commits; an untracked or staged file alone is not an approval
-record or a durable backup. Preserve the exact approved text as a source snapshot.
+The user's explicit instructions to proceed authorized Stage A Tasks 1–3 in turn;
+the approved text/revision digests and instruction dates are preserved in private
+evidence. Task 2 acquired only DMD artifacts and installed a separate CPU runtime;
+Task 3 inspected candidate metadata/terms and prepared unsent requests. No model
+inference/export or production adoption is authorized by those instructions.
+Task 4 awaits review and resolution of the pending backup/completion gate.
+An untracked/staged file alone is not approval or backup; the user handles staging
+and commits. Initial proposal preparation itself did not acquire model artifacts
+or change inference dependencies.
 
-No model/backend dependencies were
-installed, models downloaded, inference executed, or upstream repositories changed
-in preparing it. Documentation validation may use isolated Sphinx tooling.
-User approval would authorize a bounded spike under this scope; it would not approve
-production adoption or publication. The user handles staging and commits.
+Task 3 found a v3 registry entry whose configured file is absent, and no verified
+artifact-specific KAZA weight grant; both remain explicit prerequisites. The native
+HerdNet general file is identifiable by publisher metadata, but its competing
+license records and relationship to study-specific oblique weights remain
+unresolved. These findings limit the comparator lanes without changing the
+DMD-first scope or authorizing downloads of other models.
 
 Before model execution, establish permitted research use and freeze runtime/model
 artifacts and the pinned native reference. Stage B needs authorized imagery but
