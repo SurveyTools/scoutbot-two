@@ -5,7 +5,7 @@
 > Stop at each task's review checkpoint; do not advance without review.
 
 **Date:** 2026-11-12
-**Status:** Tasks 1–3 investigated 2026-11-12; Task 3 awaiting review with a failed low-floor execution contract and blocked paired comparison. Task 4 unstarted. Source drive ejected; selected inputs remain local.
+**Status:** Tasks 1–4 closed 2026-11-12 within the bounded DMD-only investigation. Low-floor contract failed; paired comparison blocked; adoption gate not passed. Evidence frozen/verified; Stage B backup unverified and workstation-only. Stage C unstarted.
 **Goal:** Establish the prepared DMD/SPARROW route's execution, box-coordinate,
 failure-accounting and proposed outer-tiling contracts on a small frozen fixture set.
 **Architecture:** Standalone private investigation harness; read frozen Stage A,
@@ -348,14 +348,14 @@ sanitized dated Stage B findings in the existing spec and completed plan checkbo
 **Interfaces:** Consumes all evidence; produces an independently checkable report,
 fixture/input identities and named later-stage blockers, without starting Stage C.
 
-- [ ] Give each capability a verdict and evidence scope. Cover model I/O, labels,
+- [x] Give each capability a verdict and evidence scope. Cover model I/O, labels,
   dimensions/EXIF, coordinate arithmetic, live output geometry, empty/failure
   accounting, external tiling/coverage/merge, masks/region availability and CPU setup.
   Native equivalence, point contracts, detector quality, offline inference and
   recovery remain untested/unsupported as appropriate. A failed core coordinate
   or accounting contract blocks recommending integration; cosmetic source differences
   and missing angle metadata are not silently converted into passes or universal failures.
-- [ ] Hand Stage C the exact original/derived fixture hashes, configurations,
+- [x] Hand Stage C the exact original/derived fixture hashes, configurations,
   source/checkpoint/ONNX identities, raw engine records and fixed geometry tests.
   Native environment setup is still required. Stage C derives export/model-effect
   tolerances on these unlabelled fixtures; Stage E retains its separate labelled
@@ -366,24 +366,24 @@ fixture/input identities and named later-stage blockers, without starting Stage 
   of Matetsi; upstream issue reproductions must use distributable inputs.
   Pin `supervision` (native requirements only specify `>=0.30.6`) and establish
   its actual suppression/tie ordering before claiming native tiling equivalence.
-- [ ] Draft, do not send, short upstream issue reproductions for the manifest's
+- [x] Draft, do not send, short upstream issue reproductions for the manifest's
   `no_checksum`, wheel/source catalogue-record mismatch, and any observed EXIF/
   coordinate problems. Include versions, commands, expected/actual results and
   public/synthetic inputs only; metadata-only issues need no image. Record
   unresolved or unreproduced cases explicitly; never attach Matetsi evidence.
-- [ ] Recheck Stage A immutable hashes and current project/registry/default-cache
+- [x] Recheck Stage A immutable hashes and current project/registry/default-cache
   before-state coverage. Finalize inventory/report, then one `checks/files.sha256`
   manifest excluding itself and a single closing receipt outside its coverage;
   the receipt anchors the manifest digest, verification and actual backup state.
   Later corrections are new revisions. No Stage A-style tar/transfer ceremony is
   required here; any backup/transfer is separate from the seven-hour allocation. Do not claim
   Stage A's backup also covers new private images or automatically transfer them.
-- [ ] Documentation pass: update this plan/spec with verified sanitized findings;
+- [x] Documentation pass: update this plan/spec with verified sanitized findings;
   review README, installation, usage, configuration, models, performance, development,
   security, roadmap and changelog. With private harness work only, record why
   product docs/changelog stay unchanged. Leave the independent resume-identity
   roadmap item open; Sphinx only if RST changes.
-- [ ] Verify JSON/references/file hashes, run the focused pure tests and
+- [x] Verify JSON/references/file hashes, run the focused pure tests and
   `git diff --check`. Seek a fresh final review of evidence/claims. Report partial
   execution honestly; no green-check requirement should force widening scope.
 
@@ -487,12 +487,65 @@ Scoutbot metadata discovered by stdin; identity sets and protected environment
 files match. The failed check and correction are recorded. No dependencies or
 protected state changed. Pure geometry/accounting tests still pass (46/46).
 
-Current inventory SHA-256:
+Task 3 inventory SHA-256 (preserved in `checks/task4-before-inventory.json`):
 `61a6591af35be14395d19b3aea096d24ac88edd15f7e935132d5328d1dc4a1a3`.
 Task 2's exact inventory is preserved as historical evidence. Product docs/changelog
 and RST remain unchanged because no supported product behavior changed. Task 4's
 final report, upstream drafts, final manifest/receipt and backup are unstarted.
 Stop for Task 3 review; a blocked probe is not a completed Stage B adoption gate.
+
+## Task 4 closeout — 2026-11-12
+
+The private final `contract-report.md` recommends **do not adopt DMD/SPARROW yet**.
+`capabilities.json` separates 20 evidence-scoped capabilities: verified ordinary
+execution/arithmetic/accounting, failed .005 execution, and untested complete
+tiling, EXIF pixel orientation, native parity, quality, offline inference and recovery.
+The investigation closes within this bounded scope; its adoption gate does not pass.
+
+`handoff/stage-c.json` records exact artifact/config/fixture identities and native
+setup prerequisites, including pinned Supervision/tie ordering and separate public
+fixtures. Scoutbot retains its external-cli/model-selection boundary; shared worker
+and reusable engine logic are recommended for `workflow-modules`; generic package/
+decoder fixes belong upstream. Canonical schema decisions remain in pipeline-design.
+These are recommendations; no production ownership or implementation is approved.
+
+Four unsent drafts in `upstream-drafts/` cover low-floor failure, manifest
+`no_checksum`, wheel/source catalogue mapping and EXIF-frame documentation. Their
+inputs/observations are generated synthetic or metadata only. EXIF is an unresolved
+contract question; the catalogue comparison spans wheel/source versions, so it does
+not establish a same-release packaging bug. Standalone drafts are syntax/help
+checked, not inference-reexecuted in Task 4. Nothing is submitted or uploaded.
+
+Ten new known-answer manifest tests cover corrupted/extra/missing files, external
+manifest anchoring, duplicate/unsafe paths and symlinks; they failed before
+implementation, then the complete private suite passed 56/56. Product tests,
+dependencies and RST are unchanged; no product docs/changelog or Sphinx update is
+warranted. The independent resume-identity roadmap item stays open.
+
+Fresh read-only review found no critical/important issues. One minor is deferred:
+the private helper's reason for a hypothetical partial-results-plus-call-error
+combination differs from the intended mixed-omission reason; recorded calls do not
+exercise it. The full review and experiment-scope rulings are in
+`checks/task4-review.md`. The final report does not promote this helper as production code.
+
+Frozen revision: `2026-11-12-stage-b-r1`. All **280** manifest-covered files passed
+independent `shasum -a 256 -c checks/files.sha256`; the final read-only verifier
+passed **25/25**. These are evidence-integrity results; the .005 contract still fails.
+
+- Inventory SHA-256: `3e6f2cc565084610d3440246a02378282dfb839fe7ee0bb4767511053afc80dd`.
+- File-manifest SHA-256: `eb73509cc8b6385cedc15755136f0821f732edc22b28283b8fedd91bc74d1777`.
+- Report SHA-256: `0c9a3c4617fdec8dc874fa0b02aaa8036a31d5934ec8c2e0e6d0f3a25b898e05`.
+
+One external closing receipt lives at
+`notes/sparrow-investigation/transfers/2026-11-12-stage-b-r1.receipt.json`;
+post-freeze verification is recorded beside it. Keep the receipt independently
+when copying private evidence. The manifest excludes itself (anchored by receipt),
+tool caches and bytecode; no tar or transfer was performed. No environment is
+bundled; runtime reconstruction remains separate. Backup destination is pending,
+backup remains unverified/workstation-only, and Stage A's backup does not cover B.
+Corrections to frozen evidence require a new revision. Task 4 and this bounded
+investigation are complete; the live paired-comparison step above stays blocked.
+Stop before Stage C or any upstream fix/submission/production work.
 
 API references checked during planning: pinned SPARROW source
 `a04627eb92bd10ddc7e9e236ec5a2b575655e455` and its Stage A installed-API inspection;

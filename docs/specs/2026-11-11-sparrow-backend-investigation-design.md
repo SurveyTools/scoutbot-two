@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved; Stage A complete 2026-11-12, including user-verified remote bundle checksum and all 171 restored-file checks. Stage B Tasks 1–3 investigated 2026-11-12; Task 3 awaiting review with a failed low-floor execution contract. Stage B Task 4 and later stages unexecuted.
+**Status:** Approved; Stage A complete 2026-11-12, including verified remote backup/restore. Bounded DMD-only Stage B investigation closed/frozen 2026-11-12 with failed low-floor execution contract; adoption gate not passed. Stage B backup unverified/workstation-only. Stage C and later stages unexecuted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -378,6 +378,20 @@ tolerance rationale. A tolerance not yet justified is an unresolved result, not 
 **Gate:** systematic lost/moved/duplicated animals or unexplainable score changes
 require an upstream fix or an explicit direct-backend exception.
 
+The [proposed Stage C plan](../plans/2026-11-13-sparrow-stage-c-equivalence.md)
+caps a synthetic-only direct-ORT row diagnosis/current-upstream check at two hours,
+without native setup; verified independent Stage B backup is required before any
+Matetsi copying/processing in conditional later tasks. An explicit
+go/no-go and remaining-five-day-budget decision follows: close the diagnostic lane,
+wait for upstream, propose direct ONNX, or authorize conditional native/export
+comparison. Direct ONNX avoids SPARROW's decoder but requires its own validated
+preprocessing/invalid-box/tiling policies. A .2 engine diagnostic cannot pass the
+.005 gate. Native resize antialias/defaults and engine non-antialiased resize must
+be recorded separately; publisher .2 parity at unstated image sizes does not
+validate low-floor or heavy-downscaling equivalence. The plan is unexecuted;
+no decoder fix, submission or budget expansion
+is approved here.
+
 ### D. Demonstrate Scoutbot's operational value
 
 Only for candidates passing the relevant gates, exercise the proposed worker boundary
@@ -731,6 +745,42 @@ animal labels are needed for these contract checks. Before native comparison,
 provision/pin its environment separately. Point models, numerical tolerances,
 offline inference, recovery and ecological transfer remain later-stage work.
 The independent resume-identity bug remains open on Scoutbot's roadmap.
+
+## 8. Stage B findings — 2026-11-12
+
+The bounded DMD-only investigation recommends **do not adopt DMD/SPARROW yet**.
+Ordinary .2 CPU calls and synthetic geometry/accounting checks pass, but .005
+calls fail the entire image on degenerate normalized boxes. Three generated
+synthetic controls reproduce this without private survey data. Paired tile sweeps
+abort at their first tile; no complete merge, paired postfilter/count comparison,
+native parity or accuracy result is claimed. This is an execution-contract blocker,
+not a conclusion about the DMD model's detection quality.
+
+The private final report and 20-capability inventory are under ignored
+`notes/sparrow-investigation/2026-11-12-stage-b/`. EXIF pixel orientation remains
+untested; explicit native-policy RGB derivatives are prepared. Camera geometry,
+public real-image fixtures, native setup/parity, network-disabled inference and
+recovery remain prerequisites. Matetsi and its derivatives/results stay internal;
+externally reproducible experiments must run independently of it.
+
+Ownership recommendation: Scoutbot keeps model selection and its external-cli
+boundary; shared worker/engine logic belongs in `workflow-modules`; generic
+decoder/export/package fixes belong upstream; canonical schema decisions stay in
+`pipeline-design`. No production implementation or ownership approval is implied.
+Four unsent synthetic/metadata drafts cover low-floor failure, `no_checksum`,
+wheel/source catalogue mapping and EXIF-frame documentation. The latter two are
+contract/release-mapping questions, not established current-upstream defects.
+See the [Stage B closeout](../plans/2026-11-12-sparrow-stage-b-contracts.md#task-4-closeout--2026-11-12)
+for final review, freeze and backup status. Fresh review found no critical/important
+issues; 56 pure tests, 25 final evidence checks and all 280 manifest-covered file
+checks passed. One minor hypothetical helper error-reason edge is documented and
+deferred. The frozen inventory SHA-256 is
+`3e6f2cc565084610d3440246a02378282dfb839fe7ee0bb4767511053afc80dd`;
+file-manifest SHA-256 is
+`eb73509cc8b6385cedc15755136f0821f732edc22b28283b8fedd91bc74d1777`.
+An external receipt anchors the manifest; backup remains unverified/workstation-only.
+These evidence checks do not pass the failed execution/adoption gate. Stage C
+remains unstarted.
 
 ## Appendix A. Metadata and geometry preparation
 
