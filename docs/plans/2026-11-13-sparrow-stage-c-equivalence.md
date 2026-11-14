@@ -5,7 +5,7 @@
 > This is a proposed runbook; no execution is authorized by its existence.
 
 **Date:** 2026-11-13
-**Status:** Revised after re-review; unexecuted. Synthetic-only Tasks 1/2 may precede backup; verified Stage B backup is required before any Matetsi copying/processing.
+**Status:** Task 1 authorized and complete 2026-11-13, awaiting review. Task 2 decision/native setup unstarted. Backup remains unverified and mandatory before Matetsi copying/processing.
 **Topic:** Cheap decoder diagnosis and a budgeted backend decision before native setup.
 **Goal:** Identify the rejected ONNX rows, then decide whether further equivalence
 work is worth doing for SPARROW, direct ONNX, or native DMD.
@@ -135,24 +135,24 @@ Do not invent query IDs missing from packed output.
 **Consumes:** frozen model, three failing generated controls,
 existing Stage A CPU ORT/numpy and project Pillow. **No native RF-DETR environment.**
 
-- [ ] Record authorization, available backup receipt or pending-backup limitation,
+- [x] Record authorization, available backup receipt or pending-backup limitation,
   current protected state and exact
   artifact hashes. Recheck covered runtime files/fingerprints before reuse. Copy
   only generated controls/model inputs needed for this diagnosis into C.
-- [ ] Snapshot pinned decoder/preprocessing source and tests. Check **current**
+- [x] Snapshot pinned decoder/preprocessing source and tests. Check **current**
   upstream default branch through a read-only API/source fetch, recording URL,
   commit SHA and access date. Diff the invalid-box rule and relevant tests since
   `a04627eb92bd10ddc7e9e236ec5a2b575655e455`; do not pull into the existing checkout.
   Changed source is not proof of a fixed/released wheel; record release mapping
   and compatibility as unknown unless established. No network access means this
   comparison is unverified, not unchanged.
-- [ ] Test the exact decoder predicate before implementation: finite/score checks
+- [x] Test the exact decoder predicate before implementation: finite/score checks
   precede threshold filtering; for retained rows convert cxcywh in float32, clamp
   to [0,1], then reject zero/reversed area. Include fully off-image, zero width/
   height, negative size, boundary-touching, below-floor and invalid-score cases.
   Preserve the later nonnegative/integral class-ID validation and the final sort/
   cap order as well; do not reinterpret every possible failure as a box error.
-- [ ] Decode each failing synthetic PNG/JPEG and build the configured RGB NCHW
+- [x] Decode each failing synthetic PNG/JPEG and build the configured RGB NCHW
   ImageNet tensor without torch. Reconstruct **non-antialiased** half-pixel float
   bilinear/normalization (`bilinear_2x2_f32` in the pinned snapshot)
   from pinned source with known-answer constant/ramp/border tests; do not substitute
@@ -160,12 +160,12 @@ existing Stage A CPU ORT/numpy and project Pillow. **No native RF-DETR environme
   operation order and all preprocessing uncertainty. If exact reconstruction is
   unavailable within the two-hour cap, label the trace as approximate/unresolved; do not
   infer exact engine rows from an unvalidated tensor.
-- [ ] Run the packaged ONNX directly in existing CPU ORT on the three controls,
+- [x] Run the packaged ONNX directly in existing CPU ORT on the three controls,
   with an outer 300-second deadline. Save the full [1,300,6] output and identify
   row/rank, class, score, original centre/size, pre-/post-clamp corners, first fatal
   row and invalid-row counts at .005 and .2. Report fully outside versus zero-size
   cases separately instead of assuming the exact distribution beforehand.
-- [ ] Explain which rows the .2 filter removes and whether their absence accounts
+- [x] Explain which rows the .2 filter removes and whether their absence accounts
   for B's observed success. Preserve the production implication: one bad retained
   row can discard an image in a mixed batch; warnings do not replace request/result
   accounting. The blank's 300-count result is one observed control, not evidence
@@ -311,3 +311,39 @@ historical: record new row evidence and backup confirmation outside that root.
 Re-review restored native/engine antialias attribution and raised Task 1's cap
 to two hours without weakening fresh runtime verification. Backup may remain
 pending for synthetic-only Tasks 1/2; it remains mandatory for Matetsi work.
+
+## Task 1 execution checkpoint — 2026-11-13
+
+User authorization: “Proceed with the first steps of the plan.” Executed Task 1
+only; stopped before Task 2's path/budget decision. Evidence is private under
+`notes/sparrow-investigation/2026-11-13-stage-c/`; no Matetsi payload was accessed,
+copied or processed. Runtime checks passed for 331 wheel files and three native
+fingerprints; no install, torch/native setup, upstream checkout mutation or submission.
+
+Source-compatible NumPy preprocessing and direct ORT expose zero boxes above .005:
+
+| Generated control | First fatal row (zero-based) | Score | Invalid-box independent census |
+| --- | ---: | ---: | ---: |
+| Landscape PNG | 99 | 0.0050897598 | 1 |
+| EXIF-1 JPEG | 53 | 0.0061631203 | 40 |
+| Large PNG | 30 | 0.0093699694 | 238 |
+
+All observed invalid boxes are already zero before clamping; no fully-outside case
+was found in these runs. At .2 these invalid candidates are filtered and no row is
+retained. Later-row census is distinct from the engine's first-error short circuit.
+These are exact predicate results on C's saved direct-ORT tensors, **not bit-verified
+historical engine input/output**. JPEG decoder differences remain possible.
+
+Read-only upstream `main` at `43ac26978f815b488872c4604babe80cbe5741be` on 2026-11-13
+has the same complete decoder/CPU preprocessing source as the pin, ignoring snapshot
+terminal-newline formatting. No policy change found; released-wheel fix status
+was not established. Twenty-four tests failed before implementation then passed;
+protected-state/hash/accounting checks and the raw per-row report are retained.
+Total Task 1 wall time was about 457 seconds, not a reconstructed focused-effort
+estimate for A/B. C is not finally frozen/backed up. Stage B backup remains pending.
+
+Task 1 inventory SHA-256:
+`47868a77638f3ec4aee5c7ea39ae8008b1bc272a83a631f01c4ed25cb3fc9919`.
+Report: `task1-report.md`; handoff hashes: `checks/task1-handoff.json`.
+Product docs/changelog/RST remain unchanged: only private synthetic diagnostics
+and investigation documentation changed. Stop for review before Task 2.

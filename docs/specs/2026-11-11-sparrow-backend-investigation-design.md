@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved; Stage A complete 2026-11-12, including verified remote backup/restore. Bounded DMD-only Stage B investigation closed/frozen 2026-11-12 with failed low-floor execution contract; adoption gate not passed. Stage B backup unverified/workstation-only. Stage C and later stages unexecuted.
+**Status:** Approved; Stage A complete 2026-11-12 with verified backup/restore. Bounded Stage B closed/frozen with failed low-floor contract; adoption gate not passed, B backup unverified. Stage C synthetic-only Task 1 complete awaiting review 2026-11-13; its decision/native setup and later stages unstarted.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -388,9 +388,13 @@ comparison. Direct ONNX avoids SPARROW's decoder but requires its own validated
 preprocessing/invalid-box/tiling policies. A .2 engine diagnostic cannot pass the
 .005 gate. Native resize antialias/defaults and engine non-antialiased resize must
 be recorded separately; publisher .2 parity at unstated image sizes does not
-validate low-floor or heavy-downscaling equivalence. The plan is unexecuted;
-no decoder fix, submission or budget expansion
-is approved here.
+validate low-floor or heavy-downscaling equivalence. Task 1 subsequently completed
+synthetic-only diagnosis: zero-size rows above .005 were identified in saved direct
+ORT output; current upstream main retains the pinned rejection rule. Reconstructed
+input tensors are not bit-verified historical engine tensors. See the plan's
+execution checkpoint and private report for exact rows, scope and hashes. Task 2's
+decision and native setup remain unstarted; no decoder fix, submission or budget
+expansion is approved here.
 
 ### D. Demonstrate Scoutbot's operational value
 
