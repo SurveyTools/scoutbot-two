@@ -5,7 +5,7 @@
 > This is a proposed runbook; no execution is authorized by its existence.
 
 **Date:** 2026-11-13
-**Status:** Task 1 authorized and complete 2026-11-13, awaiting review. Task 2 decision/native setup unstarted. Backup remains unverified and mandatory before Matetsi copying/processing.
+**Status:** Closed/frozen 2026-11-13 by user decision: retain direct adapters; no new native/backend budget. Tasks 1/2/5 complete; conditional Tasks 3/4 not run. Evidence verified; backup remains unverified/workstation-only. No further work authorized.
 **Topic:** Cheap decoder diagnosis and a budgeted backend decision before native setup.
 **Goal:** Identify the rejected ONNX rows, then decide whether further equivalence
 work is worth doing for SPARROW, direct ONNX, or native DMD.
@@ -177,26 +177,30 @@ No torch setup, fix or repeated full-engine failure sweep. Suggested commit:
 
 ## Task 2: Go/no-go and remaining-budget decision
 
-- [ ] Summarize the failure mechanism, upstream status, production image-loss risk
+- [x] Summarize the failure mechanism, upstream status, production image-loss risk
   and remaining unknowns. Distinguish a cause shown by source from the actual
   offending graph rows established by Task 1.
-- [ ] Record actual/estimated A/B/C effort and unknowns, remaining five-day budget,
+- [x] Record actual/estimated A/B/C effort and unknowns, remaining five-day budget,
   and what would be deferred. Do not retain full C plus D/E allocations if they
   exceed the cap. No native setup until the user chooses a path and allocation.
-- [ ] Present the four paths above. Recommend retaining direct adapters unless
+- [x] Present the four paths above. Recommend retaining direct adapters unless
   there is a concrete reason to continue engine work. Direct ONNX deserves a
   separate comparison: its torch-free runtime may be useful, but OSW would own
   invalid-box policy, preprocessing, tiling and recovery. Do not silently choose
   skip-invalid behavior before comparing native semantics.
-- [ ] Write `decision.md` with one of: close diagnostic lane; wait for upstream
+- [x] Write `decision.md` with one of: close diagnostic lane; wait for upstream
   answer; propose direct-ONNX pivot; continue conditional reference comparison.
   Prepare an unsent upstream update if useful; sending requires explicit instruction.
   If stopping/waiting, perform Task 5 closeout now, leaving Tasks 3/4 untested.
+  User selected closure and authorized Task 5; choice is recorded in `decision.md`
+  and `checks/task2-user-decision.json`. No native/backend allocation was approved.
 
 **Gate:** explicit user path/budget decision. Suggested commit:
 `Document Stage C backend go-no-go and remaining investigation budget`.
 
 ## Task 3 (conditional): Native/checkpoint-to-ONNX fidelity
+
+**Not executed:** user selected diagnostic closure at Task 2; this task is not authorized.
 
 **Purpose:** reusable evidence for either direct ONNX or SPARROW; not a backend adoption.
 
@@ -250,6 +254,8 @@ option. Suggested commit: `Record scoped checkpoint-to-ONNX fidelity evidence`.
 
 ## Task 4 (conditional): Diagnostic engine comparison and tiling scope
 
+**Not executed:** user selected diagnostic closure at Task 2; this task is not authorized.
+
 - [ ] Enforce the backup gate before using private images/results in this task.
 - [ ] Run a separately labelled **.2 engine diagnostic** on predeclared identical
   file bytes, compared with the reference tensor/direct ORT path. This is new
@@ -282,17 +288,17 @@ Suggested commit: `Document diagnostic engine effects and selected tiling limits
 
 ## Task 5: Close the chosen lane and preserve evidence
 
-- [ ] Report verified/failed/unsupported/untested per effect and public/internal
+- [x] Report verified/failed/unsupported/untested per effect and public/internal
   lane. Retain B's do-not-adopt-yet verdict unless new evidence passes its gates.
   Distinguish a direct-ONNX proposal from implemented/adopted support.
-- [ ] Update plan/spec with sanitized findings and the actual budget decision;
+- [x] Update plan/spec with sanitized findings and the actual budget decision;
   review product docs/roadmap/changelog, recording why unchanged if appropriate.
   Preserve the separate resume-identity item and ownership/point-schema decisions.
-- [ ] Run focused pure tests, hash/JSON/reference/protected-state checks and
+- [x] Run focused pure tests, hash/JSON/reference/protected-state checks and
   `git diff --check`; seek one fresh final read-only review. Freeze one manifest
   and one external receipt with actual backup state. No mutation of A/B or claim
   that their backup covers C. No transfers or issue submissions by inference.
-- [ ] Stop at the chosen gate. Stage D/E, any new engine fix, production decoder,
+- [x] Stop at the chosen gate. Stage D/E, any new engine fix, production decoder,
   external submission and implementation need their own authorization and budget.
 
 Suggested commit: `Close the bounded Stage C investigation and decision`.
@@ -347,3 +353,65 @@ Task 1 inventory SHA-256:
 Report: `task1-report.md`; handoff hashes: `checks/task1-handoff.json`.
 Product docs/changelog/RST remain unchanged: only private synthetic diagnostics
 and investigation documentation changed. Stop for review before Task 2.
+
+## Task 2 decision checkpoint — 2026-11-13
+
+User authorized Task 2 preparation. Private `decision.md` recommends stopping the
+current DMD/SPARROW backend lane and retaining direct adapters, with any further
+direct-ONNX/native fidelity work separately scoped and budgeted. This is a
+recommendation, not a recorded user choice or implementation approval.
+
+`budget.json` distinguishes original allocations from unknown actual effort.
+Expanded conditional C (1.5–2 days) plus D/E (2.5 days) totals 4–4.5 days, exceeding
+the original 3.5-day post-A/B allocation before extra diagnosis/closeout. Actual
+A/B focused effort and actual remaining balance remain unknown; user estimate
+requested. No new native/backend allocation is approved. Deferral of D/E and
+optional lanes is recommended rather than a silent cap expansion.
+
+Four concrete options, implications, failure evidence and residual uncertainty
+are recorded for review. No new inference, installation, source/engine fix,
+private-payload processing, transfer or upstream message occurred. Historical
+Task 1 inventory is preserved in `checks/task2-before-inventory.json`.
+Decision/invariance verification passed 14/14; product docs/changelog/RST remain
+unchanged. Stop at the explicit user path/budget gate before Task 3 or Task 5.
+
+## Task 5 selected closeout — 2026-11-13
+
+User instruction: “record that recommendation and perform Task 5 closeout.”
+The selected decision is to close the current DMD/SPARROW lane and retain direct
+adapters. Task 2's pending proposal/inventory/budget are preserved as historical
+snapshots; the explicit choice is a new record. No direct-ONNX/native follow-up,
+decoder fix, cap expansion, submission or transfer is approved. D/E and optional
+lanes are deferred; conditional Tasks 3/4 remain untested, not passed.
+
+The private final `equivalence-report.md` distinguishes verified synthetic row
+diagnosis, failed pinned low-floor execution, and untested native/export fidelity,
+native antialias, actual engine pixel/tensor identity, quality and recovery. No
+new inference or private payload work was done in closeout. The full pure suite
+passes 34/34, including reused evidence-manifest tampering tests. Ownership,
+WISDAM/point-schema constraints, KAZA rights and the resume-identity item remain open.
+
+Actual A/B focused effort and remaining balance remain unknown; no new native/
+backend allocation is approved. C evidence is private and backup remains unverified.
+Fresh read-only final review found no critical/important issues. One stale pending-
+gate phrase was corrected before freeze. The roadmap now records diagnostic closure
+while retaining the separate resume bug. A strict offline Sphinx HTML build passed;
+the initial ignored CLI dictionary override/inventory-fetch warnings are retained
+alongside the corrected successful programmatic build record.
+
+Frozen revision: `2026-11-13-stage-c-r1`. All **94** manifest-covered files passed
+independent `shasum -a 256 -c checks/files.sha256`; final read-only verification
+passed **24/24**, and the complete private pure suite passed **34/34**.
+
+- Inventory SHA-256: `a378b991bc4d89e3f04e2393b61025ba102dda2b9afa75b88a31811deeb7c32b`.
+- File-manifest SHA-256: `43dffd47533b441867e75d3f9c0552da69aec37b891d3b888e44b68039936d00`.
+- Report SHA-256: `1c0a74fbbe31807d3295dee8aa8e2a89b2b537e1fd53fc04e3eebae457045a3a`.
+
+One external closing receipt lives at
+`notes/sparrow-investigation/transfers/2026-11-13-stage-c-r1.receipt.json`, with
+postfreeze verification beside it. Retain that receipt independently when copying
+private evidence. Tool caches/bytecode and the manifest itself are excluded from
+coverage; the receipt anchors the manifest. No environment, tar, transfer, independent
+restore or backup is claimed. Corrections to frozen C require a new revision.
+Direct ONNX remains an unapproved follow-up option; parity, D/E and production
+gates did not pass. Stop here; no new backend/native work or submission is authorized.

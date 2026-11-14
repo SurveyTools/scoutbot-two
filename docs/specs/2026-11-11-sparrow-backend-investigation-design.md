@@ -1,7 +1,7 @@
 # Investigating SPARROW-Engine as a Scoutbot backend
 
 **Date:** 2026-11-11
-**Status:** Approved; Stage A complete 2026-11-12 with verified backup/restore. Bounded Stage B closed/frozen with failed low-floor contract; adoption gate not passed, B backup unverified. Stage C synthetic-only Task 1 complete awaiting review 2026-11-13; its decision/native setup and later stages unstarted.
+**Status:** Closed diagnostic investigation by user choice 2026-11-13: retain direct adapters. A/B and bounded C evidence frozen/verified; B/C backups unverified. Low-floor SPARROW gate failed. Native/export comparison and D/E not run; no direct-ONNX follow-up or production work approved.
 **Topic:** Evaluate Scoutbot as a convenience layer over SPARROW-Engine, including
 runtime equivalence, transfer to oblique surveys, licensing, and adapter ownership.
 
@@ -392,9 +392,14 @@ validate low-floor or heavy-downscaling equivalence. Task 1 subsequently complet
 synthetic-only diagnosis: zero-size rows above .005 were identified in saved direct
 ORT output; current upstream main retains the pinned rejection rule. Reconstructed
 input tensors are not bit-verified historical engine tensors. See the plan's
-execution checkpoint and private report for exact rows, scope and hashes. Task 2's
-decision and native setup remain unstarted; no decoder fix, submission or budget
-expansion is approved here.
+execution checkpoint and private report for exact rows, scope and hashes. Task 2
+has prepared a recommendation to stop the current SPARROW lane, retain direct
+adapters and scope any direct-ONNX fidelity follow-up separately. Actual remaining
+focused-effort budget is unknown; conditional C+D+E exceeds the original remaining
+allocation. The user selected closing the current SPARROW lane and retaining direct
+adapters, authorizing Task 5 closeout only. No direct-ONNX/native follow-up, decoder
+fix, submission or budget expansion is approved; conditional comparison and D/E
+remain untested.
 
 ### D. Demonstrate Scoutbot's operational value
 
@@ -785,6 +790,26 @@ file-manifest SHA-256 is
 An external receipt anchors the manifest; backup remains unverified/workstation-only.
 These evidence checks do not pass the failed execution/adoption gate. Stage C
 remains unstarted.
+
+## 9. Stage C diagnostic closure — 2026-11-13
+
+The user selected **close the current DMD/SPARROW lane and retain direct adapters**,
+then authorized Task 5 closeout. Synthetic row diagnosis is complete; conditional
+native/export comparison and diagnostic engine/tiling Tasks 3/4 were not executed.
+Direct ONNX remains a possible separately scoped follow-up, not implemented or
+approved support. No new backend/native allocation or cap increase was approved;
+actual A/B focused effort and remaining budget remain unknown. D/E are deferred.
+
+The private final report is `notes/sparrow-investigation/2026-11-13-stage-c/equivalence-report.md`.
+Fresh final review found no critical/important issues; 34 pure tests, a strict
+offline Sphinx build, 24 final evidence checks and all 94 covered file checks passed.
+Inventory SHA-256: `a378b991bc4d89e3f04e2393b61025ba102dda2b9afa75b88a31811deeb7c32b`.
+File-manifest SHA-256: `43dffd47533b441867e75d3f9c0552da69aec37b891d3b888e44b68039936d00`.
+The external C receipt anchors its manifest; C backup remains unverified/workstation-only.
+No Matetsi payload was processed in C; the Stage B private-backup gate remains.
+No transfer, upstream submission, decoder patch, parity, quality or production
+approval follows from closure. See the [Task 5 closeout](../plans/2026-11-13-sparrow-stage-c-equivalence.md#task-5-selected-closeout--2026-11-13)
+for the selected disposition and evidence identities.
 
 ## Appendix A. Metadata and geometry preparation
 

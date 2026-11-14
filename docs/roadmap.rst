@@ -194,10 +194,11 @@ Required verification includes sequential and multiprocess resume, unchanged-run
 reuse, ``v3`` versus ``v3-cls``, changed checkpoint/threshold/tiling/input content,
 failed-image retries, and legacy files. Preserve existing output write integrity.
 
-The proposed SPARROW investigation
-(``docs/specs/2026-11-11-sparrow-backend-investigation-design.md``, Stage D) must
-use a separate fingerprinted output directory per run until this production fix
-lands; the investigation does not implement or close this roadmap item.
+The bounded SPARROW investigation
+(``docs/specs/2026-11-11-sparrow-backend-investigation-design.md``) closed its
+diagnostic lane with a decision to retain direct adapters. Any future backend
+investigation must use a separate fingerprinted output directory per run until
+this production fix lands. The investigation does not implement or close this item.
 
 Output schema stability
 ~~~~~~~~~~~~~~~~~~~~~~~
