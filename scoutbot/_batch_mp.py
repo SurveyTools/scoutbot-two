@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter_ns
 
+from scoutbot import _resources
 from scoutbot._observability import build_batch_summary, emit
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,18 @@ def _effective_processes(processes):
         )
         return 1
     return processes
+
+
+def start_method_for(backend_device):
+    """The multiprocessing start method that can run inference on this device.
+
+    forkserver everywhere except MPS: on macOS, Metal cannot compile pipelines
+    in a process forked without exec ("Unable to reach MTLCompilerService"),
+    even when the forkserver preloads nothing, so every MPS worker fails.
+    spawn execs a fresh interpreter; it re-imports torch per worker, a one-off
+    start-up cost.
+    """
+    return 'spawn' if str(backend_device).startswith('mps') else 'forkserver'
 
 
 @dataclass(frozen=True)
@@ -163,6 +176,8 @@ def run_batch(
         default_pid=summary_meta['default_pid'],
         base=summary_meta['base'],
     )
+    if summary_meta.get('resources') is not None:
+        summary_event['resources'] = _resources.finish_record(summary_meta['resources'])
     emit(observer, summary_event)
     return {
         'processed': processed_count,
@@ -189,7 +204,9 @@ def _utcnow_iso():
     return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
-def _mp_init(model_path, effective_run_config, config_name, backend_device):
+def _mp_init(
+    model_path, effective_run_config, config_name, backend_device, batch_size=None
+):
     # Runs once per worker. The model's own observer is fixed at construction,
     # so wire it to this worker's event list; the per-call observer below reuses
     # the same list. model_path was resolved once by the parent (DL-2).
@@ -202,6 +219,7 @@ def _mp_init(model_path, effective_run_config, config_name, backend_device):
         confidence_threshold=effective_run_config.get('confidence_threshold', 0.45),
         device=backend_device,
         observer=observer,
+        batch_size=batch_size,
     )
     _WORKER.clear()
     _WORKER.update(
@@ -255,12 +273,19 @@ def _worker_process_image(filepath):
 
 
 def make_mp_submit(
-    *, model_path, effective_run_config, config_name, backend_device, processes
+    *,
+    model_path,
+    effective_run_config,
+    config_name,
+    backend_device,
+    processes,
+    batch_size=None,
 ):
-    """Return a completion-order ``submit`` backed by a forkserver pool.
+    """Return a completion-order ``submit`` backed by a worker pool.
 
-    A local forkserver context is used (never set_start_method, which would
-    mutate the caller's global default). The heavy third-party imports are
+    A local context is used (never set_start_method, which would mutate the
+    caller's global default): forkserver, or spawn for MPS (see
+    ``start_method_for``). Under forkserver the heavy third-party imports are
     preloaded once in the server so forked workers inherit them instead of
     re-importing them per worker.
 
@@ -272,18 +297,27 @@ def make_mp_submit(
     """
 
     def submit(remaining):
-        ctx = multiprocessing.get_context('forkserver')
-        # Preload ONLY the heavy third-party imports whose per-worker cost we are
-        # eliminating (this is the one place we touch preload; it configures this
-        # process's forkserver). Keep the list minimal: 'scoutbot' is deliberately
-        # NOT preloaded - it is imported lazily in _mp_init/_worker and is cheap
-        # once torch is already loaded. Importing torch here does not initialize
-        # CUDA (that stays lazy, per worker, after fork).
-        ctx.set_forkserver_preload(['torch', 'ultralytics'])
+        start_method = start_method_for(backend_device)
+        ctx = multiprocessing.get_context(start_method)
+        if start_method == 'forkserver':
+            # Preload ONLY the heavy third-party imports whose per-worker cost we
+            # are eliminating (this is the one place we touch preload; it
+            # configures this process's forkserver). Keep the list minimal:
+            # 'scoutbot' is deliberately NOT preloaded - it is imported lazily in
+            # _mp_init/_worker and is cheap once torch is already loaded.
+            # Importing torch here does not initialize CUDA (that stays lazy, per
+            # worker, after fork).
+            ctx.set_forkserver_preload(['torch', 'ultralytics'])
         with ctx.Pool(
             processes=processes,
             initializer=_mp_init,
-            initargs=(model_path, effective_run_config, config_name, backend_device),
+            initargs=(
+                model_path,
+                effective_run_config,
+                config_name,
+                backend_device,
+                batch_size,
+            ),
         ) as pool:
             it = pool.imap_unordered(_worker_process_image, remaining, chunksize=1)
             while True:

@@ -311,18 +311,6 @@ _RUN_CONFIG = {
 }
 
 
-def _real_image(sample_image):
-    """A real JPEG to infer on: the bundled example unless it is a Git LFS pointer."""
-    from pathlib import Path
-
-    from scoutbot.registry.paths import get_examples_dir
-
-    for candidate in (Path(sample_image), get_examples_dir() / 'scout.example.jpg'):
-        if candidate.exists() and candidate.read_bytes()[:3] == b'\xff\xd8\xff':
-            return str(candidate)
-    pytest.skip('no real JPEG available (examples/ are Git LFS pointers)')
-
-
 def _platform_model():
     """(config, device, model_path) for a real multiprocess run on this host."""
     from scoutbot import model_store
@@ -338,8 +326,8 @@ def _platform_model():
 
 @pytest.mark.slow
 @pytest.mark.skipif(sys.platform != 'darwin', reason='Core ML runs only on macOS')
-def test_mp_submit_end_to_end_coreml_on_darwin(sample_image):
-    image = _real_image(sample_image)
+def test_mp_submit_end_to_end_coreml_on_darwin(real_image):
+    image = real_image
     config, device, model_path = _platform_model()
     submit = make_mp_submit(
         model_path=model_path,
@@ -361,9 +349,33 @@ def test_mp_submit_end_to_end_coreml_on_darwin(sample_image):
 
 
 @pytest.mark.slow
+@pytest.mark.skipif(sys.platform != 'darwin', reason='MPS runs only on macOS')
+def test_mp_submit_end_to_end_mps_on_darwin(real_image):
+    # Regression: Metal cannot compile pipelines in forkserver children, so every
+    # MPS worker failed until start_method_for() chose spawn for MPS.
+    import torch
+
+    from scoutbot import model_store
+
+    if not torch.backends.mps.is_available():
+        pytest.skip('MPS unavailable')
+    submit = make_mp_submit(
+        model_path=model_store.fetch(config='v3'),
+        effective_run_config=_RUN_CONFIG,
+        config_name='v3',
+        backend_device='mps',
+        processes=2,
+    )
+
+    results = list(submit([real_image, real_image]))
+
+    assert [r[1].get('error') for r in results] == [None, None]
+
+
+@pytest.mark.slow
 @pytest.mark.skipif(sys.platform == 'win32', reason='forkserver is unavailable')
-def test_closing_submit_early_leaves_no_child_processes(sample_image):
-    image = _real_image(sample_image)
+def test_closing_submit_early_leaves_no_child_processes(real_image):
+    image = real_image
     config, device, model_path = _platform_model()
     submit = make_mp_submit(
         model_path=model_path,
@@ -408,3 +420,54 @@ def test_effective_processes_sequential_request_never_warns(monkeypatch, caplog)
     with caplog.at_level('WARNING'):
         assert _effective_processes(1) == 1
     assert 'forkserver' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'device,expected',
+    [('mps', 'spawn'), ('cpu', 'forkserver'), ('cuda:0', 'forkserver')],
+)
+def test_start_method_for_device(device, expected):
+    from scoutbot._batch_mp import start_method_for
+
+    assert start_method_for(device) == expected
+
+
+@pytest.mark.parametrize('device', ['mps', 'cpu'])
+def test_mp_submit_uses_the_device_start_method(monkeypatch, device):
+    from scoutbot._batch_mp import start_method_for
+
+    ctx = _fake_ctx(_FakeAsyncResultIter([]))
+    requested = []
+
+    def get_context(name):
+        requested.append(name)
+        return ctx
+
+    monkeypatch.setattr('scoutbot._batch_mp.multiprocessing.get_context', get_context)
+    submit = make_mp_submit(
+        model_path='/fake',
+        effective_run_config={},
+        config_name='v3',
+        backend_device=device,
+        processes=2,
+    )
+    list(submit(['a.jpg']))
+
+    assert requested == [start_method_for(device)]
+    # Preloading is a forkserver feature; spawn workers import afresh.
+    assert ctx.set_forkserver_preload.called == (requested[0] == 'forkserver')
+
+
+def test_mp_init_passes_batch_size_to_the_model(monkeypatch):
+    from scoutbot import _batch_mp
+
+    built = {}
+
+    class FakeModel:
+        def __init__(self, **kwargs):
+            built.update(kwargs)
+
+    monkeypatch.setattr('scoutbot.tile_batched.Yolov8DetectionModel', FakeModel)
+    _batch_mp._mp_init('/fake.pt', {'confidence_threshold': 0.45}, 'v3', 'cpu', 24)
+
+    assert built['batch_size'] == 24

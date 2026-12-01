@@ -74,7 +74,9 @@ class TestBatch:
         mock_model = MagicMock()
 
         with (
-            patch('scoutbot.loc.fetch', return_value='/fake/model.pt') as mock_fetch,
+            patch(
+                'scoutbot.model_store.fetch', return_value='/fake/model.pt'
+            ) as mock_fetch,
             patch(
                 'scoutbot.tile_batched.Yolov8DetectionModel',
                 return_value=mock_model,
@@ -506,7 +508,7 @@ class TestBatchUnit:
         fake_detects = [{'l': 'animal', 'c': 0.75, 'x': 0, 'y': 0, 'w': 10, 'h': 10}]
 
         with (
-            patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
             patch('scoutbot.tile_batched.Yolov8DetectionModel'),
             patch('scoutbot.pipeline', return_value=(fake_wic, fake_detects)),
         ):
@@ -525,7 +527,9 @@ class TestBatchUnit:
         open(fake_img, 'wb').close()
 
         with (
-            patch('scoutbot.loc.fetch', return_value='/fake/model.pt') as mock_fetch,
+            patch(
+                'scoutbot.model_store.fetch', return_value='/fake/model.pt'
+            ) as mock_fetch,
             patch('scoutbot.tile_batched.Yolov8DetectionModel'),
             patch('scoutbot.pipeline', return_value=(0.0, [])),
             patch('scoutbot.loc.DEFAULT_CONFIG', 'v3'),
@@ -564,7 +568,7 @@ class TestBatchUnit:
             return 0.5, []
 
         with (
-            patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
             patch('scoutbot.tile_batched.Yolov8DetectionModel'),
             patch('scoutbot.pipeline', side_effect=_fake_pipeline),
         ):
@@ -889,6 +893,32 @@ class TestBatchResumableMultiprocess:
         assert sj.exists()
         data = _json.loads(sj.read_text())
         assert data['mode'] == 'multiprocess' and data['processes'] == 2
+        assert data['start_method'] == 'forkserver'
+
+    def test_summary_records_spawn_for_mps(self, tmp_path):
+        import scoutbot
+
+        out = tmp_path / 'out.jsonl'
+        sj = tmp_path / 'summary.json'
+
+        def fake_submit(remaining):
+            for fp in remaining:
+                yield fp, {'filepath': fp, 'wic': 0.5, 'detections': []}, []
+
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._batch_mp.make_mp_submit', return_value=fake_submit),
+        ):
+            scoutbot.batch_resumable(
+                ['a.jpg'],
+                output_path=str(out),
+                config='v3',
+                backend_device='mps',
+                processes=2,
+                summary_json=str(sj),
+                show_progress=False,
+            )
+        assert _json.loads(sj.read_text())['start_method'] == 'spawn'
 
     def test_summary_json_written_sequential(self, tmp_path):
         import scoutbot
@@ -1103,7 +1133,7 @@ def test_batch_falls_back_to_sequential_without_forkserver(monkeypatch, caplog):
 
     monkeypatch.setattr(multiprocessing, 'get_all_start_methods', lambda: ['spawn'])
     with (
-        patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
+        patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
         patch('scoutbot.tile_batched.Yolov8DetectionModel'),
         patch('scoutbot.pipeline', return_value=(0.5, [])) as pl,
         patch('scoutbot._batch_mp.make_mp_submit') as mk,
@@ -1181,3 +1211,187 @@ def test_example_surfaces_wic_and_returns_result(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert '0.83' in out  # WIC score surfaced, not just detections
     assert '1 detection' in out  # detection count surfaced
+
+
+def _fake_plan(processes, batch_size):
+    from scoutbot._resources import Plan
+
+    return Plan(
+        processes=processes,
+        batch_size=batch_size,
+        backend='mps',
+        reasons=[f'test plan: {processes} x {batch_size}'],
+    )
+
+
+def _fake_resources():
+    from scoutbot._resources import Resources
+
+    return Resources(
+        memory_bytes=16 * 2**30, cores=8, gpu_free_bytes=None, sources={'memory': 'test'}
+    )
+
+
+class TestResourcePlanning:
+    @pytest.fixture(autouse=True)
+    def _forkserver_and_probe(self, monkeypatch):
+        import multiprocessing
+
+        monkeypatch.setattr(
+            multiprocessing,
+            'get_all_start_methods',
+            lambda: ['fork', 'spawn', 'forkserver'],
+        )
+        monkeypatch.setattr('scoutbot._resources.probe', lambda device: _fake_resources())
+
+    def test_batch_auto_reaches_the_planner_and_workers(self):
+        import scoutbot
+
+        log: dict = {}
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(3, 16)) as pl,
+            patch(
+                'scoutbot._batch_mp.make_mp_submit', return_value=_fake_mp_submit(log)
+            ) as mk,
+        ):
+            scoutbot.batch(
+                ['a.jpg', 'bb.jpg'], config='v3', show_progress=False, processes='auto'
+            )
+
+        assert pl.call_args.kwargs['requested_processes'] == 'auto'
+        assert mk.call_args.kwargs['processes'] == 3
+        assert mk.call_args.kwargs['batch_size'] == 16
+
+    def test_batch_sequential_model_gets_planned_batch_size(self):
+        import scoutbot
+
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(1, 32)),
+            patch('scoutbot.tile_batched.Yolov8DetectionModel') as model_cls,
+            patch('scoutbot.pipeline', return_value=(0.5, [])),
+        ):
+            scoutbot.batch(['a.jpg'], config='v3', show_progress=False)
+
+        assert model_cls.call_args.kwargs['batch_size'] == 32
+
+    def test_batch_event_records_resources(self):
+        import scoutbot
+        from scoutbot._observability import list_observer
+
+        events: list = []
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(1, 32)),
+            patch('scoutbot.tile_batched.Yolov8DetectionModel'),
+            patch('scoutbot.pipeline', return_value=(0.5, [])),
+        ):
+            scoutbot.batch(
+                ['a.jpg'],
+                config='v3',
+                show_progress=False,
+                observer=list_observer(events),
+            )
+
+        resources = next(e for e in events if e['name'] == 'batch')['resources']
+        assert resources['plan']['batch_size'] == 32
+        assert resources['probed']['memory_bytes'] == 16 * 2**30
+        assert 'swap_used_delta_bytes' in resources
+
+    def test_detector_batch_size_env_is_an_explicit_request(self, monkeypatch):
+        import scoutbot
+
+        monkeypatch.setattr('scoutbot.tile_batched.main.DETECTOR_BATCH_SIZE', 8)
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(1, 8)) as pl,
+            patch('scoutbot.tile_batched.Yolov8DetectionModel'),
+            patch('scoutbot.pipeline', return_value=(0.5, [])),
+        ):
+            scoutbot.batch(['a.jpg'], config='v3', show_progress=False)
+
+        assert pl.call_args.kwargs['requested_batch_size'] == 8
+
+    def test_batch_resumable_auto_and_summary_resources(self, tmp_path):
+        import scoutbot
+
+        out, sj = tmp_path / 'out.jsonl', tmp_path / 'summary.json'
+
+        def fake_submit(remaining):
+            for fp in remaining:
+                yield fp, {'filepath': fp, 'wic': 0.5, 'detections': []}, []
+
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(4, 64)),
+            patch('scoutbot._batch_mp.make_mp_submit', return_value=fake_submit) as mk,
+        ):
+            scoutbot.batch_resumable(
+                ['a.jpg', 'b.jpg'],
+                output_path=str(out),
+                config='v3',
+                processes='auto',
+                summary_json=str(sj),
+                show_progress=False,
+            )
+
+        assert mk.call_args.kwargs['processes'] == 4
+        assert mk.call_args.kwargs['batch_size'] == 64
+        summary = _json.loads(sj.read_text())
+        assert summary['processes'] == 4
+        assert summary['resources']['plan']['reasons'] == ['test plan: 4 x 64']
+        assert 'swap_used_delta_bytes' in summary['resources']
+
+    def test_batch_resumable_sequential_summary_resources(self, tmp_path):
+        import scoutbot
+
+        out, sj = tmp_path / 'out.jsonl', tmp_path / 'summary.json'
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(1, 32)),
+            patch('scoutbot.tile_batched.Yolov8DetectionModel') as model_cls,
+            patch('scoutbot.pipeline', return_value=(0.5, [])),
+        ):
+            scoutbot.batch_resumable(
+                ['a.jpg'],
+                output_path=str(out),
+                config='v3',
+                summary_json=str(sj),
+                show_progress=False,
+            )
+
+        assert model_cls.call_args.kwargs['batch_size'] == 32
+        assert _json.loads(sj.read_text())['resources']['plan']['batch_size'] == 32
+
+    @pytest.mark.parametrize('bad', [0, -1, 'many'])
+    def test_bad_processes_rejected(self, bad):
+        import scoutbot
+
+        with pytest.raises(ValueError, match='processes'):
+            scoutbot.batch(['a.jpg'], config='v3', show_progress=False, processes=bad)
+
+
+def test_sequential_summary_counts_batch_size_reductions(tmp_path, monkeypatch):
+    import os
+
+    import scoutbot
+
+    monkeypatch.setattr('scoutbot._resources.probe', lambda device: _fake_resources())
+    out, sj = tmp_path / 'out.jsonl', tmp_path / 'summary.json'
+    with (
+        patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+        patch('scoutbot._resources.plan', return_value=_fake_plan(1, 64)),
+        patch('scoutbot.tile_batched.Yolov8DetectionModel') as model_cls,
+        patch('scoutbot.pipeline', return_value=(0.5, [])),
+    ):
+        model_cls.return_value.batch_size_reductions = 2
+        scoutbot.batch_resumable(
+            ['a.jpg'],
+            output_path=str(out),
+            config='v3',
+            summary_json=str(sj),
+            show_progress=False,
+        )
+    summary = _json.loads(sj.read_text())
+    assert summary['batch_size_reductions'] == {str(os.getpid()): 2}

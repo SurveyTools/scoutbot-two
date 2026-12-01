@@ -713,3 +713,32 @@ def test_cli_reports_incompatible_registry_cleanly(args, tmp_path, monkeypatch):
     # Handled as a clean Click error, not leaked as an unhandled RegistrySchemaError traceback:
     assert not isinstance(result.exception, RegistrySchemaError)
     assert 'OSW_REGISTRY_PATH' in result.output
+
+
+@pytest.mark.parametrize('command', ['batch', 'batch_resumable'])
+def test_cli_processes_auto_forwarded(command, tmp_path):
+    import scoutbot.scoutbot as cli_mod
+
+    target = 'scoutbot.batch' if command == 'batch' else 'scoutbot.batch_resumable'
+    returned = (
+        ([0.5], [[]])
+        if command == 'batch'
+        else {'processed': 1, 'skipped': 0, 'errors': 0, 'total': 1}
+    )
+    args = ['a.jpg', '--processes', 'auto']
+    if command == 'batch_resumable':
+        args += ['-o', str(tmp_path / 'o.jsonl')]
+    with patch(target, return_value=returned) as mocked:
+        result = CliRunner().invoke(getattr(cli_mod, command), args)
+    assert result.exit_code == 0, result.output
+    assert mocked.call_args.kwargs['processes'] == 'auto'
+
+
+@pytest.mark.parametrize('value', ['0', 'many', '-2'])
+def test_cli_processes_rejects_bad_values(value):
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch') as mocked:
+        result = CliRunner().invoke(cli_batch, ['a.jpg', '--processes', value])
+    assert result.exit_code != 0
+    assert not mocked.called

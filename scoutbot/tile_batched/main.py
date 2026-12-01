@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from time import perf_counter_ns
@@ -7,7 +8,22 @@ from sahi.models.ultralytics import UltralyticsDetectionModel as _Base
 
 from scoutbot._observability import emit
 
-DETECTOR_BATCH_SIZE = int(os.getenv('DETECTOR_BATCH_SIZE', 128))
+log = logging.getLogger(__name__)
+
+
+def _env_batch_size() -> Optional[int]:
+    """DETECTOR_BATCH_SIZE as an explicit request, or None to let the planner choose."""
+    raw = os.getenv('DETECTOR_BATCH_SIZE', '').strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f'DETECTOR_BATCH_SIZE must be a positive integer, got {raw!r}')
+    return int(raw)
+
+
+# Tiles per inference call when the user sets it. Unset (None), the batch size
+# comes from the resource planner (scoutbot._resources) instead of a fixed 128.
+DETECTOR_BATCH_SIZE = _env_batch_size()
 
 
 def _coreml_input_size(model_path) -> int:
@@ -33,6 +49,49 @@ def _resolve_compute_units_actual(model_path) -> 'str | None':
     return None
 
 
+def _is_out_of_memory(exc: Exception) -> bool:
+    """GPU out-of-memory on CUDA or MPS; nothing else is retried."""
+    import torch
+
+    if isinstance(exc, torch.cuda.OutOfMemoryError):
+        return True
+    # MPS raises a plain RuntimeError with this fixed prefix.
+    return isinstance(exc, RuntimeError) and 'MPS backend out of memory' in str(exc)
+
+
+def _reduce_batch_size(model, batch_size: int, device, exc: Exception) -> int:
+    # Batched and unbatched inference give identical detections, so a
+    # smaller batch costs speed, never correctness. Halving settles within a
+    # few steps (128 -> 1 in at most seven) and is easy to follow in the
+    # warnings; the worker keeps the smaller size for the rest of the run.
+    import torch
+
+    new_size = max(1, batch_size // 2)
+    log.warning(
+        f'Out of memory at batch size {batch_size} on {device}; '
+        f'retrying at {new_size}: {str(exc).splitlines()[0]}'
+    )
+    if str(device).startswith('cuda'):
+        torch.cuda.empty_cache()
+    elif str(device).startswith('mps'):
+        torch.mps.empty_cache()
+    model.batch_size = min(model.batch_size, new_size)
+    model.batch_size_reductions = getattr(model, 'batch_size_reductions', 0) + 1
+    emit(
+        getattr(model, 'observer', None),
+        {
+            'name': 'batch_size_reduced',
+            'status': 'ok',
+            'backend': 'coreml' if model._coreml else 'pt',
+            'device': str(device),
+            'old_batch_size': batch_size,
+            'new_batch_size': new_size,
+            'error': str(exc).splitlines()[0],
+        },
+    )
+    return new_size
+
+
 class Yolov8DetectionModel(_Base):
     def __init__(
         self,
@@ -42,7 +101,20 @@ class Yolov8DetectionModel(_Base):
         **kwargs,
     ):
         self.observer = observer
-        self.batch_size = batch_size or DETECTOR_BATCH_SIZE
+        if batch_size is None:
+            batch_size = DETECTOR_BATCH_SIZE
+        if batch_size is None:
+            # No planner ran (a bare pipeline() call): the cost table's default,
+            # without probing; GPU out-of-memory still halves it at run time.
+            from scoutbot import _resources
+
+            batch_size = _resources.default_batch_size(
+                _resources.backend_for(
+                    kwargs.get('model_path', ''), kwargs.get('device', 'cpu')
+                )
+            )
+        self.batch_size = batch_size
+        self.batch_size_reductions = 0  # halvings after GPU out-of-memory
         self._coreml = False
         self._compute_units_actual = None
         super().__init__(*args, **kwargs)
@@ -132,14 +204,23 @@ class Yolov8DetectionModel(_Base):
             if self._coreml:
                 predict_kwargs['imgsz'] = self._coreml_imgsz
 
-            for i in range(0, len(images), batch_size):
-                preds = self.model.predict(
-                    source=images[i : i + batch_size],
-                    verbose=False,
-                    device=device,
-                    **predict_kwargs,
-                )
+            i = 0
+            while i < len(images):
+                chunk = images[i : i + batch_size]
+                try:
+                    preds = self.model.predict(
+                        source=chunk,
+                        verbose=False,
+                        device=device,
+                        **predict_kwargs,
+                    )
+                except Exception as exc:
+                    if batch_size == 1 or not _is_out_of_memory(exc):
+                        raise
+                    batch_size = _reduce_batch_size(self, batch_size, device, exc)
+                    continue  # retry the same tiles in smaller chunks
                 all_preds.extend(preds)
+                i += len(chunk)
 
             # Ultralytics' Core ML backend runs only im[0] of a static-shape
             # model, so a multi-tile list silently comes back with one result.

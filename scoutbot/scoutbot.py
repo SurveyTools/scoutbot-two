@@ -63,12 +63,31 @@ v3_options = [
     ),
 ]
 
+
+class _ProcessesType(click.ParamType):
+    """A positive worker count, or 'auto' to size it from the probed resources."""
+
+    name = 'N|auto'
+
+    def convert(self, value, param, ctx):
+        if value == 'auto' or (isinstance(value, int) and value >= 1):
+            return value
+        try:
+            count = int(value)
+        except (TypeError, ValueError):
+            count = 0
+        if count < 1:  # reject 0, negatives and other words at the CLI boundary
+            self.fail(f"{value!r} is not a positive integer or 'auto'", param, ctx)
+        return count
+
+
 processes_option = [
     click.option(
         '--processes',
         default=1,
-        type=click.IntRange(min=1),  # reject 0/negatives at the CLI boundary
-        help='Number of worker processes (Linux and macOS: CUDA, MPS and Core ML). '
+        type=_ProcessesType(),
+        help='Number of worker processes (Linux and macOS: CUDA, MPS and Core ML), '
+        "or 'auto' to choose from the available memory, GPU memory and cores. "
         '1 = sequential. Each process loads its own model copy; ensure N copies '
         'fit in memory (and GPU memory on CUDA). On platforms without forkserver '
         '(e.g. Windows) this falls back to sequential with a warning.',

@@ -105,7 +105,7 @@ def _resolve_model(config=None, model_name=None, **overrides):
     return entry.path, effective, provenance
 
 
-def _resolve_mp_model(
+def _resolve_run_model(
     config,
     model_name,
     observer_kwargs,
@@ -118,7 +118,10 @@ def _resolve_mp_model(
     perform_standard_pred,
     postprocess_class_agnostic,
 ):
-    """Resolve the model once in the parent so workers never download (DL-2).
+    """Resolve the model once, in the parent, before choosing a run mode.
+
+    Multiprocess workers never download (DL-2), and ``--processes auto`` needs
+    the model path to plan before it knows whether the run is multiprocess.
 
     Returns ``(model_path, effective_run_config, provenance_or_None)``.
     """
@@ -149,6 +152,58 @@ def _resolve_mp_model(
         'postprocess_class_agnostic': postprocess_class_agnostic,
     }
     return model_path, effective_run_config, None
+
+
+def _validate_processes(processes):
+    if processes == 'auto':
+        return
+    if isinstance(processes, bool) or not isinstance(processes, int) or processes < 1:
+        raise ValueError(f"processes must be >= 1 or 'auto', got {processes!r}")
+
+
+_IMAGE_SIGNATURES = (b'\xff\xd8\xff', b'\x89PNG', b'II*\x00', b'MM\x00*', b'RIFF')
+
+
+def _first_image_megapixels(filepaths):
+    """Megapixels of the first image, from its header (no decode), or None."""
+    from PIL import Image
+
+    for filepath in filepaths[:1]:
+        # Ultralytics replaces PIL.Image.open with a version that tries to
+        # pip-install pi-heif when a file fails to open, so only hand PIL files
+        # whose signature it can read.
+        try:
+            with open(filepath, 'rb') as fh:
+                header = fh.read(8)
+            if not header.startswith(_IMAGE_SIGNATURES):
+                raise ValueError('unrecognised image signature')
+            with Image.open(filepath) as image:
+                width, height = image.size
+        except (OSError, ValueError) as exc:
+            log.warning(f'Could not read the size of {filepath} for planning: {exc}')
+            return None
+        return width * height / 1e6
+    return None
+
+
+def _plan_resources(filepaths, model_path, backend_device, processes):
+    """Probe this run's resources and choose its worker count and batch size.
+
+    Returns ``(processes, batch_size, resources_record)``; the record is the
+    run summary's ``resources`` block, closed with ``_resources.finish_record``.
+    """
+    from scoutbot import _resources
+    from scoutbot.tile_batched import main as _tile_main
+
+    resources = _resources.probe(backend_device)
+    chosen = _resources.plan(
+        resources,
+        backend=_resources.backend_for(model_path, backend_device),
+        image_megapixels=_first_image_megapixels(filepaths),
+        requested_processes=processes,
+        requested_batch_size=_tile_main.DETECTOR_BATCH_SIZE,
+    )
+    return chosen.processes, chosen.batch_size, _resources.start_record(resources, chosen)
 
 
 def fetch(config=None, observer=None):
@@ -218,7 +273,7 @@ def pipeline(
     Returns:
         tuple ( float, list ( dict ) ): wic score (max detection confidence), list of detections
     """
-    from sahi.predict import get_sliced_prediction
+    from scoutbot.tile_batched import sliced
 
     if config is None:
         config = loc.DEFAULT_CONFIG
@@ -239,16 +294,17 @@ def pipeline(
         )
 
     try:
-        det_result = get_sliced_prediction(
-            image=filepath,
-            detection_model=batched_detection_model,
+        det_result = sliced.sliced_predict(
+            filepath,
+            batched_detection_model,
             slice_height=slice_height,
             slice_width=slice_width,
             overlap_height_ratio=overlap_height_ratio,
             overlap_width_ratio=overlap_width_ratio,
             perform_standard_pred=perform_standard_pred,
             postprocess_class_agnostic=postprocess_class_agnostic,
-            verbose=0,
+            # A caller-supplied SAHI model may not batch; keep SAHI's one tile per call.
+            batch_size=getattr(batched_detection_model, 'batch_size', 1),
         )
 
         coco_prediction_list = []
@@ -354,13 +410,16 @@ def batch(
         perform_standard_pred (bool): also run standard (non-sliced) prediction
         postprocess_class_agnostic (bool): apply class-agnostic NMS
         show_progress (bool): show progress bar during processing
-        processes (int): number of worker processes. Defaults to 1 (the
-            sequential loop). When greater than 1, the model is resolved once
-            in the parent and each worker loads its own copy, so ensure N
-            copies fit in memory (and GPU memory on CUDA). Images are spread
-            across workers; results are still returned in input order. On
-            platforms without a ``forkserver`` start method (e.g. Windows), a
-            warning is logged and the sequential path runs.
+        processes (int or 'auto'): number of worker processes. Defaults to
+            1 (the sequential loop). When greater than 1, the model is
+            resolved once in the parent and each worker loads its own copy, so
+            ensure N copies fit in memory (and GPU memory on CUDA). Images are
+            spread across workers; results are still returned in input order.
+            ``'auto'`` chooses the count from the probed memory, GPU memory
+            and cores. On platforms without a ``forkserver`` start method
+            (e.g. Windows), a warning is logged and the sequential path runs.
+            The tiles-per-call batch size is planned the same way unless
+            ``DETECTOR_BATCH_SIZE`` is set.
 
     Returns:
         tuple ( list ( float ), list ( list ( dict ) ) ): list of wic scores, list of detection lists
@@ -370,8 +429,9 @@ def batch(
 
     from tqdm import tqdm
 
-    if processes < 1:
-        raise ValueError(f'processes must be >= 1, got {processes}')
+    from scoutbot import _batch_mp, _resources
+
+    _validate_processes(processes)
 
     if config is None:
         config = loc.DEFAULT_CONFIG
@@ -379,39 +439,31 @@ def batch(
     started_ns = perf_counter_ns()
     observer_kwargs = {'observer': observer} if observer is not None else {}
 
+    model_path, effective_run_config, _ = _resolve_run_model(
+        config,
+        model_name,
+        observer_kwargs,
+        loc_thresh=loc_thresh,
+        slice_height=slice_height,
+        slice_width=slice_width,
+        overlap_height_ratio=overlap_height_ratio,
+        overlap_width_ratio=overlap_width_ratio,
+        perform_standard_pred=perform_standard_pred,
+        postprocess_class_agnostic=postprocess_class_agnostic,
+    )
+    processes, batch_size, resources_record = _plan_resources(
+        filepaths, model_path, backend_device, processes
+    )
     if processes > 1:
-        from scoutbot import _batch_mp
-
         processes = _batch_mp._effective_processes(processes)
 
     batched_detection_model = None
-    if processes > 1:
-        model_path, effective_run_config, _ = _resolve_mp_model(
-            config,
-            model_name,
-            observer_kwargs,
-            loc_thresh=loc_thresh,
-            slice_height=slice_height,
-            slice_width=slice_width,
-            overlap_height_ratio=overlap_height_ratio,
-            overlap_width_ratio=overlap_width_ratio,
-            perform_standard_pred=perform_standard_pred,
-            postprocess_class_agnostic=postprocess_class_agnostic,
-        )
-    else:
-        if model_name is not None:
-            model_path, _, _ = _resolve_model(
-                config=config,
-                model_name=model_name,
-                confidence_threshold=loc_thresh if loc_thresh != 0.45 else None,
-            )
-        else:
-            model_path = loc.fetch(config=config, **observer_kwargs)
-
+    if processes == 1:
         batched_detection_model = tile_batched.Yolov8DetectionModel(
             model_path=model_path,
             confidence_threshold=loc_thresh,
             device=backend_device,
+            batch_size=batch_size,
             **observer_kwargs,
         )
 
@@ -428,6 +480,7 @@ def batch(
                 config_name=config,
                 backend_device=backend_device,
                 processes=processes,
+                batch_size=batch_size,
             )
             # Each unique path is inferred once; duplicates reuse its result.
             unique_filepaths = list(dict.fromkeys(filepaths))
@@ -505,6 +558,7 @@ def batch(
                 'file_count': len(filepaths),
                 'processed': len(mp_results) if processes > 1 else len(wic_list),
                 'processes': processes,
+                'resources': _resources.finish_record(resources_record),
                 'error_type': type(exc).__name__,
             },
         )
@@ -528,6 +582,7 @@ def batch(
                     'file_count': len(filepaths),
                     'processed': len(wic_list),
                     'processes': processes,
+                    'resources': _resources.finish_record(resources_record),
                 },
             )
 
@@ -596,8 +651,9 @@ def batch_resumable(
 
     from tqdm import tqdm
 
-    if processes < 1:
-        raise ValueError(f'processes must be >= 1, got {processes}')
+    from scoutbot import _batch_mp, _resources
+
+    _validate_processes(processes)
 
     if config is None:
         config = loc.DEFAULT_CONFIG
@@ -647,9 +703,22 @@ def batch_resumable(
 
     log.info(f'Resuming: {len(processed)} done, {len(remaining)} remaining')
 
+    model_path, effective_run_config, model_provenance = _resolve_run_model(
+        config,
+        model_name,
+        observer_kwargs,
+        loc_thresh=loc_thresh,
+        slice_height=slice_height,
+        slice_width=slice_width,
+        overlap_height_ratio=overlap_height_ratio,
+        overlap_width_ratio=overlap_width_ratio,
+        perform_standard_pred=perform_standard_pred,
+        postprocess_class_agnostic=postprocess_class_agnostic,
+    )
+    processes, batch_size, resources_record = _plan_resources(
+        remaining, model_path, backend_device, processes
+    )
     if processes > 1:
-        from scoutbot import _batch_mp
-
         # Spawn-only platforms (e.g. Windows) have no 'forkserver' context; drop
         # to sequential with a warning instead of crashing later in the pool.
         processes = _batch_mp._effective_processes(processes)
@@ -660,25 +729,13 @@ def batch_resumable(
             skipped_count=len(filepaths) - len(remaining),
             total_count=len(filepaths),
         )
-        model_path, effective_run_config, model_provenance = _resolve_mp_model(
-            config,
-            model_name,
-            observer_kwargs,
-            loc_thresh=loc_thresh,
-            slice_height=slice_height,
-            slice_width=slice_width,
-            overlap_height_ratio=overlap_height_ratio,
-            overlap_width_ratio=overlap_width_ratio,
-            perform_standard_pred=perform_standard_pred,
-            postprocess_class_agnostic=postprocess_class_agnostic,
-        )
-
         submit = _batch_mp.make_mp_submit(
             model_path=model_path,
             effective_run_config=effective_run_config,
             config_name=config,
             backend_device=backend_device,
             processes=processes,
+            batch_size=batch_size,
         )
         progress_bar = tqdm(
             total=len(remaining),
@@ -697,9 +754,10 @@ def batch_resumable(
                 submit,
                 summary_meta={
                     'mode': 'multiprocess',
-                    'start_method': 'forkserver',
+                    'start_method': _batch_mp.start_method_for(backend_device),
                     'processes': processes,
                     'default_pid': os.getpid(),
+                    'resources': resources_record,
                     'base': {
                         'name': 'batch_resumable',
                         'config': config,
@@ -723,28 +781,11 @@ def batch_resumable(
             )
         return {k: result[k] for k in ('processed', 'skipped', 'errors', 'total')}
 
-    if model_name is not None:
-        model_path, _, model_provenance = _resolve_model(
-            config=config,
-            model_name=model_name,
-            confidence_threshold=loc_thresh if loc_thresh != 0.45 else None,
-            slice_height=slice_height if slice_height != 512 else None,
-            slice_width=slice_width if slice_width != 512 else None,
-            overlap_height_ratio=overlap_height_ratio
-            if overlap_height_ratio != 0.25
-            else None,
-            overlap_width_ratio=overlap_width_ratio
-            if overlap_width_ratio != 0.25
-            else None,
-        )
-    else:
-        model_path = model_store.fetch(config=config, **observer_kwargs)
-        model_provenance = None
-
     batched_detection_model = tile_batched.Yolov8DetectionModel(
         model_path=model_path,
         confidence_threshold=loc_thresh,
         device=backend_device,
+        batch_size=batch_size,
         **observer_kwargs,
     )
 
@@ -846,6 +887,10 @@ def batch_resumable(
     # from per-image events, which the sequential path does not collect, so set
     # it explicitly here.
     summary_event['per_worker_counts'] = {os.getpid(): processed_count}
+    reductions = getattr(batched_detection_model, 'batch_size_reductions', 0)
+    if isinstance(reductions, int) and reductions:
+        summary_event['batch_size_reductions'] = {os.getpid(): reductions}
+    summary_event['resources'] = _resources.finish_record(resources_record)
     emit(observer, summary_event)
     if summary_json is not None:
         Path(summary_json).write_text(

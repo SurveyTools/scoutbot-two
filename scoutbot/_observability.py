@@ -139,6 +139,17 @@ def _per_worker_counts(events: list[dict[str, Any]], default_pid: int) -> dict[A
     return dict(counts)
 
 
+def _batch_size_reductions(
+    events: list[dict[str, Any]], default_pid: int
+) -> dict[Any, int]:
+    """Count GPU out-of-memory batch-size halvings per worker PID."""
+    counts: dict[Any, int] = defaultdict(int)
+    for event in events:
+        if event.get('name') == 'batch_size_reduced':
+            counts[event.get('worker_pid') or default_pid] += 1
+    return dict(counts)
+
+
 def build_batch_summary(
     events: list[dict[str, Any]],
     *,
@@ -175,6 +186,7 @@ def build_batch_summary(
         'total': total,
         'throughput_img_per_s': (processed / wall_s) if wall_s else 0.0,
         'per_worker_counts': _per_worker_counts(events, default_pid),
+        'batch_size_reductions': _batch_size_reductions(events, default_pid),
         'phase_totals_ns': aggregate_phase_ns(events),
         'inference_duty_per_worker': (
             inference_ns / (wall_ns * processes) if wall_ns and processes else 0.0
