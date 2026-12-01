@@ -624,6 +624,45 @@ def test_batch_resumable_cli_passes_processes_and_summary_json(tmp_path):
     assert kwargs['summary_json'] == str(sj)
 
 
+def test_batch_cli_passes_processes(tmp_path):
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch', return_value=([0.5], [[]])) as mock_b:
+        result = CliRunner().invoke(cli_batch, ['a.jpg', '--processes', '4'])
+    assert result.exit_code == 0, result.output
+    assert mock_b.call_args.kwargs['processes'] == 4
+
+
+def test_batch_cli_rejects_zero_processes():
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch') as mock_b:
+        result = CliRunner().invoke(cli_batch, ['a.jpg', '--processes', '0'])
+    assert result.exit_code != 0
+    assert not mock_b.called
+
+
+@pytest.mark.parametrize('command', ['batch', 'batch-resumable'])
+def test_processes_help_names_macos(command):
+    from scoutbot.scoutbot import cli
+
+    result = CliRunner().invoke(cli, [command, '--help'])
+    assert 'Linux/CUDA)' not in result.output
+    assert 'macOS' in result.output
+
+
+def test_effective_processes_warning_names_forkserver_platforms(monkeypatch, caplog):
+    import multiprocessing
+
+    from scoutbot import _batch_mp
+
+    monkeypatch.setattr(multiprocessing, 'get_all_start_methods', lambda: ['spawn'])
+    with caplog.at_level('WARNING'):
+        assert _batch_mp._effective_processes(4) == 1
+    assert 'Linux/CUDA-first' not in caplog.text
+    assert 'Linux, macOS' in caplog.text
+
+
 def test_batch_resumable_cli_rejects_zero_processes(tmp_path):
     from scoutbot.scoutbot import batch_resumable as cli_batch_resumable
 

@@ -998,6 +998,125 @@ def test_batch_resumable_falls_back_to_sequential_without_forkserver(
     assert 'forkserver' in caplog.text  # user is warned about the fallback
 
 
+def _fake_mp_submit(log, *, reverse=True, error_on=None):
+    """A make_mp_submit stand-in: completes out of order and records submission/closure."""
+
+    def submit(remaining):
+        log['submitted'] = list(remaining)
+        log['closed'] = False
+        order = list(reversed(remaining)) if reverse else list(remaining)
+        try:
+            for fp in order:
+                if fp == error_on:
+                    record = {'filepath': fp, 'error': 'boom', 'config': 'v3'}
+                else:
+                    record = {
+                        'filepath': fp,
+                        'wic': float(len(fp)),
+                        'detections': [{'l': fp}],
+                        'config': 'v3',
+                    }
+                yield fp, record, [{'name': 'pipeline', 'filepath': fp}]
+        except GeneratorExit:
+            log['closed'] = True
+            raise
+
+    return submit
+
+
+class TestBatchMultiprocess:
+    @pytest.fixture(autouse=True)
+    def _force_forkserver_available(self, monkeypatch):
+        # Simulate a forkserver-capable platform so the routing stays testable on
+        # spawn-only CI; the fallback is covered by a test below that undoes this.
+        import multiprocessing
+
+        monkeypatch.setattr(
+            multiprocessing,
+            'get_all_start_methods',
+            lambda: ['fork', 'spawn', 'forkserver'],
+        )
+
+    def _run(self, filepaths, log, **kwargs):
+        import scoutbot
+
+        submit_kwargs = {k: kwargs.pop(k) for k in ('error_on',) if k in kwargs}
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.pt'),
+            patch(
+                'scoutbot._batch_mp.make_mp_submit',
+                return_value=_fake_mp_submit(log, **submit_kwargs),
+            ) as mk,
+        ):
+            result = scoutbot.batch(
+                filepaths, config='v3', show_progress=False, processes=3, **kwargs
+            )
+        return result, mk
+
+    def test_out_of_order_completion_returned_in_input_order(self):
+        log: dict = {}
+        (wic_list, detects_list), mk = self._run(['a.jpg', 'bb.jpg', 'ccc.jpg'], log)
+
+        assert mk.call_args.kwargs['processes'] == 3
+        assert wic_list == [5.0, 6.0, 7.0]
+        assert [d[0]['l'] for d in detects_list] == ['a.jpg', 'bb.jpg', 'ccc.jpg']
+
+    def test_duplicates_get_a_result_each_but_are_submitted_once(self):
+        log: dict = {}
+        (wic_list, detects_list), _ = self._run(['a.jpg', 'bb.jpg', 'a.jpg'], log)
+
+        assert log['submitted'] == ['a.jpg', 'bb.jpg']
+        assert wic_list == [5.0, 6.0, 5.0]
+        assert len(detects_list) == 3
+
+    def test_error_record_raises_and_closes_the_stream(self):
+        log: dict = {}
+        with pytest.raises(RuntimeError, match='Failed to process bb.jpg: boom'):
+            self._run(['a.jpg', 'bb.jpg', 'ccc.jpg'], log, error_on='bb.jpg')
+
+        assert log['closed'], 'submit generator must be closed so the pool shuts down'
+
+    def test_emits_batch_event_and_forwards_worker_events(self):
+        from scoutbot._observability import list_observer
+
+        events: list = []
+        log: dict = {}
+        self._run(['a.jpg', 'bb.jpg'], log, observer=list_observer(events))
+
+        names = [e['name'] for e in events]
+        assert names.count('pipeline') == 2
+        batch_event = next(e for e in events if e['name'] == 'batch')
+        assert batch_event['status'] == 'ok'
+        assert batch_event['processed'] == 2
+
+    def test_processes_zero_rejected(self):
+        import scoutbot
+
+        with pytest.raises(ValueError, match='processes'):
+            scoutbot.batch(['a.jpg'], config='v3', show_progress=False, processes=0)
+
+
+def test_batch_falls_back_to_sequential_without_forkserver(monkeypatch, caplog):
+    import multiprocessing
+
+    import scoutbot
+
+    monkeypatch.setattr(multiprocessing, 'get_all_start_methods', lambda: ['spawn'])
+    with (
+        patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
+        patch('scoutbot.tile_batched.Yolov8DetectionModel'),
+        patch('scoutbot.pipeline', return_value=(0.5, [])) as pl,
+        patch('scoutbot._batch_mp.make_mp_submit') as mk,
+    ):
+        with caplog.at_level('WARNING'):
+            wic_list, _ = scoutbot.batch(
+                ['a.jpg'], config='v3', show_progress=False, processes=4
+            )
+    assert not mk.called
+    assert pl.called and wic_list == [0.5]
+    assert 'forkserver' in caplog.text
+
+
 @pytest.mark.slow
 class TestExampleSlow:
     """Integration test for scoutbot.example() — downloads from network."""

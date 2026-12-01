@@ -105,6 +105,52 @@ def _resolve_model(config=None, model_name=None, **overrides):
     return entry.path, effective, provenance
 
 
+def _resolve_mp_model(
+    config,
+    model_name,
+    observer_kwargs,
+    *,
+    loc_thresh,
+    slice_height,
+    slice_width,
+    overlap_height_ratio,
+    overlap_width_ratio,
+    perform_standard_pred,
+    postprocess_class_agnostic,
+):
+    """Resolve the model once in the parent so workers never download (DL-2).
+
+    Returns ``(model_path, effective_run_config, provenance_or_None)``.
+    """
+    if model_name is not None:
+        return _resolve_model(
+            config=config,
+            model_name=model_name,
+            confidence_threshold=loc_thresh if loc_thresh != 0.45 else None,
+            slice_height=slice_height if slice_height != 512 else None,
+            slice_width=slice_width if slice_width != 512 else None,
+            overlap_height_ratio=overlap_height_ratio
+            if overlap_height_ratio != 0.25
+            else None,
+            overlap_width_ratio=overlap_width_ratio
+            if overlap_width_ratio != 0.25
+            else None,
+        )
+    # Use the model-store surface directly (not the loc compatibility wrapper)
+    # so new code does not reinforce loc.
+    model_path = model_store.fetch(config=config, **observer_kwargs)
+    effective_run_config = {
+        'confidence_threshold': loc_thresh,
+        'slice_height': slice_height,
+        'slice_width': slice_width,
+        'overlap_height_ratio': overlap_height_ratio,
+        'overlap_width_ratio': overlap_width_ratio,
+        'perform_standard_pred': perform_standard_pred,
+        'postprocess_class_agnostic': postprocess_class_agnostic,
+    }
+    return model_path, effective_run_config, None
+
+
 def fetch(config=None, observer=None):
     """
     Fetch the YOLOv8 model file from CDN if it does not exist locally.
@@ -287,6 +333,7 @@ def batch(
     postprocess_class_agnostic=True,
     show_progress=True,
     observer=None,
+    processes=1,
 ):
     """
     Run the ML pipeline on a batch of image filepaths and return detections.
@@ -307,13 +354,24 @@ def batch(
         perform_standard_pred (bool): also run standard (non-sliced) prediction
         postprocess_class_agnostic (bool): apply class-agnostic NMS
         show_progress (bool): show progress bar during processing
+        processes (int): number of worker processes. Defaults to 1 (the
+            sequential loop). When greater than 1, the model is resolved once
+            in the parent and each worker loads its own copy, so ensure N
+            copies fit in memory (and GPU memory on CUDA). Images are spread
+            across workers; results are still returned in input order. On
+            platforms without a ``forkserver`` start method (e.g. Windows), a
+            warning is logged and the sequential path runs.
 
     Returns:
         tuple ( list ( float ), list ( list ( dict ) ) ): list of wic scores, list of detection lists
     """
+    import contextlib
     import time
 
     from tqdm import tqdm
+
+    if processes < 1:
+        raise ValueError(f'processes must be >= 1, got {processes}')
 
     if config is None:
         config = loc.DEFAULT_CONFIG
@@ -321,36 +379,90 @@ def batch(
     started_ns = perf_counter_ns()
     observer_kwargs = {'observer': observer} if observer is not None else {}
 
-    if model_name is not None:
-        model_path, _, _ = _resolve_model(
-            config=config,
-            model_name=model_name,
-            confidence_threshold=loc_thresh if loc_thresh != 0.45 else None,
+    if processes > 1:
+        from scoutbot import _batch_mp
+
+        processes = _batch_mp._effective_processes(processes)
+
+    batched_detection_model = None
+    if processes > 1:
+        model_path, effective_run_config, _ = _resolve_mp_model(
+            config,
+            model_name,
+            observer_kwargs,
+            loc_thresh=loc_thresh,
+            slice_height=slice_height,
+            slice_width=slice_width,
+            overlap_height_ratio=overlap_height_ratio,
+            overlap_width_ratio=overlap_width_ratio,
+            perform_standard_pred=perform_standard_pred,
+            postprocess_class_agnostic=postprocess_class_agnostic,
         )
     else:
-        model_path = loc.fetch(config=config, **observer_kwargs)
+        if model_name is not None:
+            model_path, _, _ = _resolve_model(
+                config=config,
+                model_name=model_name,
+                confidence_threshold=loc_thresh if loc_thresh != 0.45 else None,
+            )
+        else:
+            model_path = loc.fetch(config=config, **observer_kwargs)
 
-    batched_detection_model = tile_batched.Yolov8DetectionModel(
-        model_path=model_path,
-        confidence_threshold=loc_thresh,
-        device=backend_device,
-        **observer_kwargs,
-    )
+        batched_detection_model = tile_batched.Yolov8DetectionModel(
+            model_path=model_path,
+            confidence_threshold=loc_thresh,
+            device=backend_device,
+            **observer_kwargs,
+        )
 
     wic_list = []
     detects_list = []
-
-    iterator = tqdm(
-        filepaths,
-        desc='Processing',
-        unit='img',
-        disable=not show_progress,
-    )
-
-    t_start = time.time()
+    mp_results: dict = {}
 
     status = 'ok'
     try:
+        if processes > 1:
+            submit = _batch_mp.make_mp_submit(
+                model_path=model_path,
+                effective_run_config=effective_run_config,
+                config_name=config,
+                backend_device=backend_device,
+                processes=processes,
+            )
+            # Each unique path is inferred once; duplicates reuse its result.
+            unique_filepaths = list(dict.fromkeys(filepaths))
+            with (
+                tqdm(
+                    total=len(unique_filepaths),
+                    desc='Processing',
+                    unit='img',
+                    disable=not show_progress,
+                ) as progress_bar,
+                # closing() shuts the pool down as soon as we raise, instead of
+                # leaving workers running until the generator is garbage collected.
+                contextlib.closing(submit(unique_filepaths)) as stream,
+            ):
+                for filepath, record, events in stream:
+                    for event in events:
+                        emit(observer, event)
+                    if 'error' in record:
+                        raise RuntimeError(
+                            f'Failed to process {filepath}: {record["error"]}'
+                        )
+                    mp_results[filepath] = (record['wic'], record['detections'])
+                    progress_bar.update(1)
+            # Workers finish in completion order; callers get input order.
+            wic_list = [mp_results[fp][0] for fp in filepaths]
+            detects_list = [mp_results[fp][1] for fp in filepaths]
+            return wic_list, detects_list
+
+        iterator = tqdm(
+            filepaths,
+            desc='Processing',
+            unit='img',
+            disable=not show_progress,
+        )
+        t_start = time.time()
         for i, filepath in enumerate(iterator):
             wic_, detects = pipeline(
                 filepath,
@@ -391,7 +503,8 @@ def batch(
                 'backend': 'coreml' if str(model_path).endswith('.mlpackage') else 'pt',
                 'device': backend_device,
                 'file_count': len(filepaths),
-                'processed': len(wic_list),
+                'processed': len(mp_results) if processes > 1 else len(wic_list),
+                'processes': processes,
                 'error_type': type(exc).__name__,
             },
         )
@@ -414,6 +527,7 @@ def batch(
                     'device': backend_device,
                     'file_count': len(filepaths),
                     'processed': len(wic_list),
+                    'processes': processes,
                 },
             )
 
@@ -546,35 +660,18 @@ def batch_resumable(
             skipped_count=len(filepaths) - len(remaining),
             total_count=len(filepaths),
         )
-        if model_name is not None:
-            model_path, effective_run_config, model_provenance = _resolve_model(
-                config=config,
-                model_name=model_name,
-                confidence_threshold=loc_thresh if loc_thresh != 0.45 else None,
-                slice_height=slice_height if slice_height != 512 else None,
-                slice_width=slice_width if slice_width != 512 else None,
-                overlap_height_ratio=overlap_height_ratio
-                if overlap_height_ratio != 0.25
-                else None,
-                overlap_width_ratio=overlap_width_ratio
-                if overlap_width_ratio != 0.25
-                else None,
-            )
-        else:
-            # forward the observer to fetch, matching the sequential path.
-            # Use the model-store surface directly (not the loc compatibility
-            # wrapper) so new code does not reinforce loc.
-            model_path = model_store.fetch(config=config, **observer_kwargs)
-            effective_run_config = {
-                'confidence_threshold': loc_thresh,
-                'slice_height': slice_height,
-                'slice_width': slice_width,
-                'overlap_height_ratio': overlap_height_ratio,
-                'overlap_width_ratio': overlap_width_ratio,
-                'perform_standard_pred': perform_standard_pred,
-                'postprocess_class_agnostic': postprocess_class_agnostic,
-            }
-            model_provenance = None
+        model_path, effective_run_config, model_provenance = _resolve_mp_model(
+            config,
+            model_name,
+            observer_kwargs,
+            loc_thresh=loc_thresh,
+            slice_height=slice_height,
+            slice_width=slice_width,
+            overlap_height_ratio=overlap_height_ratio,
+            overlap_width_ratio=overlap_width_ratio,
+            perform_standard_pred=perform_standard_pred,
+            postprocess_class_agnostic=postprocess_class_agnostic,
+        )
 
         submit = _batch_mp.make_mp_submit(
             model_path=model_path,

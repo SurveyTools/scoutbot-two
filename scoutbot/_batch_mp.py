@@ -39,8 +39,8 @@ RESULT_TIMEOUT_S = _parse_result_timeout()
 def _effective_processes(processes):
     """Clamp the requested worker count to what the platform can actually run.
 
-    Multiprocess batch mode uses the ``forkserver`` start method (Linux/CUDA-
-    first). Spawn-only platforms (e.g. Windows) have no forkserver context, so
+    Multiprocess batch mode uses the ``forkserver`` start method (Linux and
+    macOS). Spawn-only platforms (e.g. Windows) have no forkserver context, so
     ``get_context('forkserver')`` would raise mid-run. Fall back to sequential
     and warn instead of crashing -- callers that auto-enable ``--processes``
     (e.g. Habitat Hub) keep working, just single-process.
@@ -49,7 +49,7 @@ def _effective_processes(processes):
         log.warning(
             "--processes=%d requested but the 'forkserver' start method is "
             'unavailable on this platform; running sequentially. Multiprocess '
-            'batch mode is Linux/CUDA-first.',
+            'batch mode needs a forkserver platform (Linux, macOS).',
             processes,
         )
         return 1

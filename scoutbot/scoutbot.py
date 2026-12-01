@@ -63,6 +63,18 @@ v3_options = [
     ),
 ]
 
+processes_option = [
+    click.option(
+        '--processes',
+        default=1,
+        type=click.IntRange(min=1),  # reject 0/negatives at the CLI boundary
+        help='Number of worker processes (Linux and macOS: CUDA, MPS and Core ML). '
+        '1 = sequential. Each process loads its own model copy; ensure N copies '
+        'fit in memory (and GPU memory on CUDA). On platforms without forkserver '
+        '(e.g. Windows) this falls back to sequential with a warning.',
+    ),
+]
+
 
 def add_options(options):
     def _add_options(func):
@@ -174,6 +186,7 @@ def pipeline(
     is_flag=True,
     help='Disable progress bar',
 )
+@add_options(processes_option)
 def batch(
     filepaths,
     config,
@@ -182,6 +195,7 @@ def batch(
     loc_thresh,
     model,
     no_progress,
+    processes,
 ):
     """
     Run the ScoutBot pipeline in batch on a list of input image filepaths.
@@ -233,6 +247,7 @@ def batch(
         perform_standard_pred=run_cfg['perform_standard_pred'],
         postprocess_class_agnostic=run_cfg['postprocess_class_agnostic'],
         show_progress=not no_progress,
+        processes=processes,
     )
     results = zip(filepaths, wic_list, detects_list)
 
@@ -271,15 +286,7 @@ def batch(
     is_flag=True,
     help='Disable progress bar',
 )
-@click.option(
-    '--processes',
-    default=1,
-    type=click.IntRange(min=1),  # reject 0/negatives at the CLI boundary
-    help='Number of worker processes (Linux/CUDA). 1 = sequential. Each process '
-    'loads its own model copy; ensure N copies fit in VRAM. On platforms '
-    'without forkserver (e.g. Windows) this falls back to sequential with a '
-    'warning.',
-)
+@add_options(processes_option)
 @click.option(
     '--summary-json',
     default=None,

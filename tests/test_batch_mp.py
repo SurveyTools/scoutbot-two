@@ -300,6 +300,88 @@ def test_mp_submit_end_to_end_over_examples(sample_image, tmp_path):
     assert out.read_text().strip() != ''
 
 
+_RUN_CONFIG = {
+    'confidence_threshold': 0.45,
+    'slice_height': 512,
+    'slice_width': 512,
+    'overlap_height_ratio': 0.25,
+    'overlap_width_ratio': 0.25,
+    'perform_standard_pred': False,
+    'postprocess_class_agnostic': True,
+}
+
+
+def _real_image(sample_image):
+    """A real JPEG to infer on: the bundled example unless it is a Git LFS pointer."""
+    from pathlib import Path
+
+    from scoutbot.registry.paths import get_examples_dir
+
+    for candidate in (Path(sample_image), get_examples_dir() / 'scout.example.jpg'):
+        if candidate.exists() and candidate.read_bytes()[:3] == b'\xff\xd8\xff':
+            return str(candidate)
+    pytest.skip('no real JPEG available (examples/ are Git LFS pointers)')
+
+
+def _platform_model():
+    """(config, device, model_path) for a real multiprocess run on this host."""
+    from scoutbot import model_store
+
+    if sys.platform == 'darwin':
+        cfg = model_store.CONFIGS['v3-coreml']
+        path = model_store.CACHE_DIR / str(cfg['name'])
+        if not path.exists():
+            pytest.skip('v3-coreml bundle absent (run: scoutbot export-coreml)')
+        return 'v3-coreml', 'cpu', str(path)
+    return 'v3', 'cpu', model_store.fetch(config='v3')
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sys.platform != 'darwin', reason='Core ML runs only on macOS')
+def test_mp_submit_end_to_end_coreml_on_darwin(sample_image):
+    image = _real_image(sample_image)
+    config, device, model_path = _platform_model()
+    submit = make_mp_submit(
+        model_path=model_path,
+        effective_run_config=_RUN_CONFIG,
+        config_name=config,
+        backend_device=device,
+        processes=2,
+    )
+
+    results = list(submit([image, image]))
+
+    assert len(results) == 2
+    for filepath, record, events in results:
+        assert filepath == image
+        assert 'error' not in record, record
+        assert set(record) >= {'filepath', 'wic', 'detections', 'timestamp', 'config'}
+        assert record['config'] == 'v3-coreml'
+        assert any(e['name'] == 'perform_inference' for e in events)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sys.platform == 'win32', reason='forkserver is unavailable')
+def test_closing_submit_early_leaves_no_child_processes(sample_image):
+    image = _real_image(sample_image)
+    config, device, model_path = _platform_model()
+    submit = make_mp_submit(
+        model_path=model_path,
+        effective_run_config=_RUN_CONFIG,
+        config_name=config,
+        backend_device=device,
+        processes=2,
+    )
+
+    stream = submit([image] * 4)
+    next(stream)
+    stream.close()  # what batch() does via contextlib.closing on an error record
+
+    for child in multiprocessing.active_children():
+        child.join(timeout=10)
+    assert multiprocessing.active_children() == []
+
+
 def test_effective_processes_falls_back_when_forkserver_unavailable(monkeypatch, caplog):
     # Spawn-only platform (e.g. Windows): forkserver is absent, so a >1 request
     # must clamp to sequential and warn rather than crash later in get_context.
