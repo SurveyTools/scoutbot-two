@@ -150,6 +150,15 @@ def _batch_size_reductions(
     return dict(counts)
 
 
+def _per_worker_overrides(events: list[dict[str, Any]]) -> dict[Any, Any]:
+    """Each worker's model overrides (e.g. compute units), keyed by PID."""
+    return {
+        event['worker_pid']: event['worker_overrides']
+        for event in events
+        if event.get('worker_overrides') and event.get('worker_pid') is not None
+    }
+
+
 def build_batch_summary(
     events: list[dict[str, Any]],
     *,
@@ -172,7 +181,9 @@ def build_batch_summary(
         and isinstance(e.get('duration_ns'), (int, float))
     )
     wall_s = wall_ns / 1e9 if wall_ns else 0.0
+    overrides = _per_worker_overrides(events)
     return {
+        **({'per_worker_overrides': overrides} if overrides else {}),
         **base,
         'status': 'ok',
         'mode': mode,

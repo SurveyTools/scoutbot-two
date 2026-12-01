@@ -293,3 +293,15 @@ def test_runner_parity_with_the_ultralytics_coreml_path(parity_images):
         assert_detection_parity(
             single.object_prediction_list, batched.object_prediction_list
         )
+
+
+def test_cli_names_map_to_runner_values():
+    from scoutbot.tile_batched.coreml_runner import (
+        CLI_COMPUTE_UNITS,
+        COMPUTE_UNITS,
+        MIXED_COMPUTE_UNITS,
+    )
+
+    assert set(CLI_COMPUTE_UNITS) == {'ane', 'gpu', 'all', 'cpu'}
+    assert set(CLI_COMPUTE_UNITS.values()) == set(COMPUTE_UNITS)
+    assert MIXED_COMPUTE_UNITS == ('cpu_and_ne', 'cpu_and_gpu')

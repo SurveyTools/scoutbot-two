@@ -96,6 +96,35 @@ COSTS: dict[str, WorkerCost] = {
         accelerator_cap=3,
         measured=_APPLE_MEASURED,
     ),
+    # The runner on the GPU (cpu_and_gpu): ~100 MB more resident than on the
+    # Neural Engine; Metal allocations may not all show in RSS. Batch 32 best
+    # (0.65 / 0.68 / 0.69 img/s at 8 / 32 / 128).
+    'coreml-gpu': WorkerCost(
+        fixed_bytes=650 * _MB,
+        per_mp_bytes=12 * _MB,
+        per_tile_bytes=5 * _MB,
+        gpu_fixed_bytes=None,
+        gpu_per_tile_bytes=None,
+        good_batch_sizes=(1, 8, 32),
+        # 0.68 -> 0.82 / 0.86 / 0.85 img/s at 2 / 3 / 4 workers (batch 32, spawn).
+        accelerator_cap=3,
+        measured=_APPLE_MEASURED,
+    ),
+    # Workers alternate Neural Engine / GPU, so each is costed as the larger
+    # (GPU) worker. The two accelerators run side by side.
+    'coreml-mixed': WorkerCost(
+        fixed_bytes=650 * _MB,
+        per_mp_bytes=12 * _MB,
+        per_tile_bytes=5 * _MB,
+        gpu_fixed_bytes=None,
+        gpu_per_tile_bytes=None,
+        good_batch_sizes=(1, 8, 32),
+        # 1.08 / 1.27 / 1.28 / 1.33 img/s at 2 / 4 / 6 / 8 workers (batch 32,
+        # spawn): 2 Neural Engine + 2 GPU workers reach the plateau; 8 is
+        # within noise of 4 at twice the memory.
+        accelerator_cap=4,
+        measured=_APPLE_MEASURED,
+    ),
 }
 
 
@@ -137,10 +166,20 @@ class Plan:
         }
 
 
-def backend_for(model_path, device) -> str:
-    """Cost-table key for a model on a device: coreml, mps, cuda or cpu."""
+_COREML_BACKENDS = {
+    None: 'coreml',
+    'cpu_and_ne': 'coreml',
+    'cpu_and_gpu': 'coreml-gpu',
+    'mixed': 'coreml-mixed',
+    'all': 'coreml-all',
+    'cpu_only': 'coreml-cpu',
+}
+
+
+def backend_for(model_path, device, compute_units=None) -> str:
+    """Cost-table key: coreml[-gpu|-mixed|-all|-cpu], mps, cuda or cpu."""
     if str(model_path).endswith('.mlpackage'):
-        return 'coreml'
+        return _COREML_BACKENDS[compute_units]
     device = str(device)
     if device.startswith('cuda'):
         return 'cuda'

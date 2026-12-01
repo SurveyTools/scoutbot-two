@@ -57,16 +57,29 @@ def _effective_processes(processes):
     return processes
 
 
-def start_method_for(backend_device):
-    """The multiprocessing start method that can run inference on this device.
+# Core ML compute units that run on the GPU, and so through Metal.
+_METAL_COMPUTE_UNITS = {'cpu_and_gpu', 'all'}
 
-    forkserver everywhere except MPS: on macOS, Metal cannot compile pipelines
-    in a process forked without exec ("Unable to reach MTLCompilerService"),
-    even when the forkserver preloads nothing, so every MPS worker fails.
-    spawn execs a fresh interpreter; it re-imports torch per worker, a one-off
-    start-up cost.
+
+def start_method_for(backend_device, worker_overrides=None):
+    """The multiprocessing start method that can run inference on these workers.
+
+    forkserver, except where a worker uses Metal: on macOS, Metal cannot
+    reliably compile pipelines in a process forked without exec ("Unable to
+    reach MTLCompilerService", then an abort), even when the forkserver
+    preloads nothing. Every MPS worker failed; Core ML GPU workers failed
+    intermittently (2 of 4 GPU and mixed runs at 3+ workers). spawn execs a
+    fresh interpreter; it re-imports torch per worker, a one-off start-up cost.
+    The Neural Engine and CPU paths run cleanly under forkserver.
     """
-    return 'spawn' if str(backend_device).startswith('mps') else 'forkserver'
+    if str(backend_device).startswith('mps'):
+        return 'spawn'
+    if any(
+        (overrides or {}).get('compute_units') in _METAL_COMPUTE_UNITS
+        for overrides in worker_overrides or ()
+    ):
+        return 'spawn'
+    return 'forkserver'
 
 
 @dataclass(frozen=True)
@@ -205,13 +218,28 @@ def _utcnow_iso():
 
 
 def _mp_init(
-    model_path, effective_run_config, config_name, backend_device, batch_size=None
+    model_path,
+    effective_run_config,
+    config_name,
+    backend_device,
+    batch_size=None,
+    worker_overrides=None,
+    worker_counter=None,
 ):
     # Runs once per worker. The model's own observer is fixed at construction,
     # so wire it to this worker's event list; the per-call observer below reuses
     # the same list. model_path was resolved once by the parent (DL-2).
     from scoutbot import tile_batched
     from scoutbot._observability import list_observer
+
+    # The Pool hands every worker the same initargs, so a shared counter is how
+    # each one learns its slot (a replacement worker simply takes the next).
+    overrides = {}
+    if worker_overrides:
+        with worker_counter.get_lock():
+            slot = worker_counter.value
+            worker_counter.value += 1
+        overrides = dict(worker_overrides[slot % len(worker_overrides)])
 
     observer = list_observer(_WORKER_EVENTS)
     model = tile_batched.Yolov8DetectionModel(
@@ -220,6 +248,7 @@ def _mp_init(
         device=backend_device,
         observer=observer,
         batch_size=batch_size,
+        **overrides,
     )
     _WORKER.clear()
     _WORKER.update(
@@ -229,6 +258,7 @@ def _mp_init(
         device=backend_device,
         observer=observer,
         pid=os.getpid(),
+        overrides=overrides,
     )
 
 
@@ -269,6 +299,8 @@ def _worker_process_image(filepath):
     events = list(_WORKER_EVENTS)
     for event in events:
         event['worker_pid'] = _WORKER['pid']
+        if _WORKER['overrides']:
+            event['worker_overrides'] = _WORKER['overrides']
     return filepath, record, events
 
 
@@ -280,12 +312,18 @@ def make_mp_submit(
     backend_device,
     processes,
     batch_size=None,
+    worker_overrides=None,
 ):
     """Return a completion-order ``submit`` backed by a worker pool.
 
+    ``worker_overrides`` is a list of model keyword arguments, one per worker
+    slot, applied round-robin (e.g. ``[{'compute_units': 'cpu_and_ne'},
+    {'compute_units': 'cpu_and_gpu'}]`` for mixed Neural Engine + GPU workers;
+    ``{'device': 'cuda:1'}`` would fit multi-GPU nodes the same way).
+
     A local context is used (never set_start_method, which would mutate the
-    caller's global default): forkserver, or spawn for MPS (see
-    ``start_method_for``). Under forkserver the heavy third-party imports are
+    caller's global default): forkserver, or spawn for workers that use Metal
+    (see ``start_method_for``). Under forkserver the heavy third-party imports are
     preloaded once in the server so forked workers inherit them instead of
     re-importing them per worker.
 
@@ -297,7 +335,7 @@ def make_mp_submit(
     """
 
     def submit(remaining):
-        start_method = start_method_for(backend_device)
+        start_method = start_method_for(backend_device, worker_overrides)
         ctx = multiprocessing.get_context(start_method)
         if start_method == 'forkserver':
             # Preload ONLY the heavy third-party imports whose per-worker cost we
@@ -308,6 +346,9 @@ def make_mp_submit(
             # Importing torch here does not initialize CUDA (that stays lazy, per
             # worker, after fork).
             ctx.set_forkserver_preload(['torch', 'ultralytics'])
+        # Created from the same context as the Pool: a primitive from another
+        # context cannot be shared with these workers.
+        worker_counter = ctx.Value('i', 0)
         with ctx.Pool(
             processes=processes,
             initializer=_mp_init,
@@ -317,6 +358,8 @@ def make_mp_submit(
                 config_name,
                 backend_device,
                 batch_size,
+                worker_overrides,
+                worker_counter,
             ),
         ) as pool:
             it = pool.imap_unordered(_worker_process_image, remaining, chunksize=1)

@@ -1395,3 +1395,120 @@ def test_sequential_summary_counts_batch_size_reductions(tmp_path, monkeypatch):
         )
     summary = _json.loads(sj.read_text())
     assert summary['batch_size_reductions'] == {str(os.getpid()): 2}
+
+
+class TestComputeUnits:
+    @pytest.fixture(autouse=True)
+    def _forkserver_and_probe(self, monkeypatch):
+        import multiprocessing
+
+        monkeypatch.setattr(
+            multiprocessing,
+            'get_all_start_methods',
+            lambda: ['fork', 'spawn', 'forkserver'],
+        )
+        monkeypatch.setattr('scoutbot._resources.probe', lambda device: _fake_resources())
+
+    def _batch(self, plan, model_path='/fake/model.mlpackage', **kwargs):
+        import scoutbot
+
+        log: dict = {}
+        with (
+            patch('scoutbot.model_store.fetch', return_value=model_path),
+            patch('scoutbot._resources.plan', return_value=plan) as pl,
+            patch(
+                'scoutbot._batch_mp.make_mp_submit', return_value=_fake_mp_submit(log)
+            ) as mk,
+            patch('scoutbot.tile_batched.Yolov8DetectionModel') as model_cls,
+            patch('scoutbot.pipeline', return_value=(0.5, [])),
+        ):
+            scoutbot.batch(
+                ['a.jpg', 'bb.jpg'], config='v3-coreml', show_progress=False, **kwargs
+            )
+        return pl, mk, model_cls
+
+    def test_mixed_expands_to_alternating_worker_overrides(self):
+        pl, mk, _ = self._batch(_fake_plan(4, 32), compute_units='mixed', processes=4)
+
+        assert mk.call_args.kwargs['worker_overrides'] == [
+            {'compute_units': 'cpu_and_ne'},
+            {'compute_units': 'cpu_and_gpu'},
+        ]
+        assert pl.call_args.kwargs['backend'] == 'coreml-mixed'
+
+    def test_single_unit_applies_to_every_worker(self):
+        _, mk, _ = self._batch(
+            _fake_plan(2, 32), compute_units='cpu_and_gpu', processes=2
+        )
+
+        assert mk.call_args.kwargs['worker_overrides'] == [
+            {'compute_units': 'cpu_and_gpu'}
+        ]
+
+    def test_sequential_model_gets_compute_units(self):
+        _, mk, model_cls = self._batch(_fake_plan(1, 32), compute_units='cpu_and_gpu')
+
+        assert not mk.called
+        assert model_cls.call_args.kwargs['compute_units'] == 'cpu_and_gpu'
+
+    def test_no_compute_units_passes_no_overrides(self):
+        _, mk, _ = self._batch(_fake_plan(2, 32), processes=2)
+
+        assert mk.call_args.kwargs['worker_overrides'] is None
+
+    def test_compute_units_with_a_pt_model_raises(self):
+        with pytest.raises(ValueError, match='Core ML'):
+            self._batch(
+                _fake_plan(1, 8), model_path='/fake/model.pt', compute_units='all'
+            )
+
+    def test_unknown_compute_units_raise(self):
+        with pytest.raises(ValueError, match='compute_units'):
+            self._batch(_fake_plan(1, 8), compute_units='npu')
+
+    def test_mixed_with_one_process_raises(self):
+        with pytest.raises(ValueError, match='mixed.*2'):
+            self._batch(_fake_plan(1, 32), compute_units='mixed', processes=1)
+
+    def test_mixed_auto_that_fits_only_one_worker_raises(self):
+        with pytest.raises(ValueError, match='mixed.*1 worker'):
+            self._batch(_fake_plan(1, 32), compute_units='mixed', processes='auto')
+
+    def test_batch_resumable_forwards_mixed(self, tmp_path):
+        import scoutbot
+
+        def fake_submit(remaining):
+            for fp in remaining:
+                yield fp, {'filepath': fp, 'wic': 0.5, 'detections': []}, []
+
+        sj = tmp_path / 's.json'
+        with (
+            patch('scoutbot.model_store.fetch', return_value='/fake/model.mlpackage'),
+            patch('scoutbot._resources.plan', return_value=_fake_plan(2, 32)),
+            patch('scoutbot._batch_mp.make_mp_submit', return_value=fake_submit) as mk,
+        ):
+            scoutbot.batch_resumable(
+                ['a.jpg'],
+                output_path=str(tmp_path / 'o.jsonl'),
+                config='v3-coreml',
+                processes=2,
+                compute_units='mixed',
+                summary_json=str(sj),
+                show_progress=False,
+            )
+        assert len(mk.call_args.kwargs['worker_overrides']) == 2
+        assert _json.loads(sj.read_text())['compute_units'] == 'mixed'
+
+
+def test_pipeline_passes_compute_units_to_the_model(tmp_path):
+    import scoutbot
+
+    with (
+        patch('scoutbot.loc.fetch', return_value='/fake/model.mlpackage'),
+        patch('scoutbot.tile_batched.Yolov8DetectionModel') as model_cls,
+        patch('scoutbot.tile_batched.sliced.sliced_predict') as sp,
+    ):
+        sp.return_value.object_prediction_list = []
+        scoutbot.pipeline('a.jpg', config='v3-coreml', compute_units='cpu_and_gpu')
+
+    assert model_cls.call_args.kwargs['compute_units'] == 'cpu_and_gpu'

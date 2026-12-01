@@ -78,3 +78,41 @@ def test_cli_accepts_config_batch_size_and_limit(bench):
         ['--config', 'v3-coreml', '--batch-size', '32', '--limit', '5', '--images', 'x']
     )
     assert (args.config, args.batch_size, args.limit) == ('v3-coreml', 32, 5)
+
+
+def test_cli_accepts_compute_units(bench):
+    args = bench._parse_args(['--compute-units', 'mixed'])
+    assert args.compute_units == 'mixed'
+    with pytest.raises(SystemExit):
+        bench._parse_args(['--compute-units', 'npu'])
+
+
+@pytest.mark.parametrize(
+    'choice,slot,expected',
+    [
+        (None, 0, None),
+        ('ane', 3, 'cpu_and_ne'),
+        ('gpu', 0, 'cpu_and_gpu'),
+        ('all', 0, 'all'),
+        ('cpu', 0, 'cpu_only'),
+        ('mixed', 0, 'cpu_and_ne'),
+        ('mixed', 1, 'cpu_and_gpu'),
+        ('mixed', 2, 'cpu_and_ne'),
+    ],
+)
+def test_worker_compute_units(bench, choice, slot, expected):
+    assert bench._worker_compute_units(choice, slot) == expected
+
+
+@pytest.mark.parametrize(
+    'device,units,expected',
+    [
+        ('cpu', None, 'forkserver'),
+        ('cpu', 'ane', 'forkserver'),
+        ('cpu', 'gpu', 'spawn'),
+        ('cpu', 'mixed', 'spawn'),
+        ('mps', None, 'spawn'),
+    ],
+)
+def test_benchmark_start_method(bench, device, units, expected):
+    assert bench._start_method(device, units) == expected

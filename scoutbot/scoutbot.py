@@ -15,6 +15,7 @@ import click
 import scoutbot
 from scoutbot import loc, log
 from scoutbot.registry import RegistrySchemaError
+from scoutbot.tile_batched.coreml_runner import CLI_COMPUTE_UNITS
 
 
 def pipeline_filepath_validator(ctx, param, value):
@@ -95,6 +96,49 @@ processes_option = [
 ]
 
 
+_COMPUTE_UNITS_HELP = (
+    'Core ML compute units (Core ML configs only): ane (Neural Engine, the '
+    'default), gpu, all or cpu.'
+)
+
+
+def compute_units_option(allow_mixed):
+    choices = [*CLI_COMPUTE_UNITS] + (['mixed'] if allow_mixed else [])
+    help_text = _COMPUTE_UNITS_HELP
+    if allow_mixed:
+        help_text += (
+            ' mixed alternates workers between the Neural Engine and the GPU and '
+            'needs --processes 2 or more; results can vary slightly between runs '
+            'because an image may land on either kind of worker.'
+        )
+    return [
+        click.option(
+            '--compute-units',
+            type=click.Choice(choices),
+            default=None,
+            help=help_text,
+        )
+    ]
+
+
+def _runner_compute_units(compute_units, config, model, processes=None):
+    """Validate --compute-units at the CLI boundary and map it to the API value."""
+    if compute_units is None:
+        return None
+    if model is None and loc.CONFIGS[config].get('backend') != 'coreml':
+        raise click.UsageError(
+            f'--compute-units applies only to Core ML configs (e.g. v3-coreml), '
+            f'not {config!r}.'
+        )
+    if compute_units == 'mixed':
+        if processes == 1:
+            raise click.UsageError(
+                '--compute-units mixed needs --processes 2 or more (or auto).'
+            )
+        return 'mixed'
+    return CLI_COMPUTE_UNITS[compute_units]
+
+
 def add_options(options):
     def _add_options(func):
         for option in reversed(options):
@@ -114,6 +158,7 @@ def add_options(options):
 @add_options(model_option)
 @add_options(v3_options)
 @add_options(output_option)
+@add_options(compute_units_option(allow_mixed=False))
 def pipeline(
     filepath,
     config,
@@ -121,6 +166,7 @@ def pipeline(
     device,
     loc_thresh,
     model,
+    compute_units,
 ):
     """
     Run the ScoutBot pipeline on an input image filepath.
@@ -174,6 +220,11 @@ def pipeline(
         overlap_width_ratio=run_cfg['overlap_width_ratio'],
         perform_standard_pred=run_cfg['perform_standard_pred'],
         postprocess_class_agnostic=run_cfg['postprocess_class_agnostic'],
+        **(
+            {'compute_units': _runner_compute_units(compute_units, config, model)}
+            if compute_units
+            else {}
+        ),
     )
 
     data = {
@@ -206,6 +257,7 @@ def pipeline(
     help='Disable progress bar',
 )
 @add_options(processes_option)
+@add_options(compute_units_option(allow_mixed=True))
 def batch(
     filepaths,
     config,
@@ -215,6 +267,7 @@ def batch(
     model,
     no_progress,
     processes,
+    compute_units,
 ):
     """
     Run the ScoutBot pipeline in batch on a list of input image filepaths.
@@ -267,6 +320,7 @@ def batch(
         postprocess_class_agnostic=run_cfg['postprocess_class_agnostic'],
         show_progress=not no_progress,
         processes=processes,
+        compute_units=_runner_compute_units(compute_units, config, model, processes),
     )
     results = zip(filepaths, wic_list, detects_list)
 
@@ -306,6 +360,7 @@ def batch(
     help='Disable progress bar',
 )
 @add_options(processes_option)
+@add_options(compute_units_option(allow_mixed=True))
 @click.option(
     '--summary-json',
     default=None,
@@ -321,6 +376,7 @@ def batch_resumable(
     model,
     no_progress,
     processes,
+    compute_units,
     summary_json,
 ):
     """
@@ -371,6 +427,7 @@ def batch_resumable(
         show_progress=not no_progress,
         processes=processes,
         summary_json=summary_json,
+        compute_units=_runner_compute_units(compute_units, config, model, processes),
     )
 
     print('\nSummary:')

@@ -24,6 +24,15 @@ COMPUTE_UNITS = {
     'cpu_only': 'CPU_ONLY',
 }
 DEFAULT_COMPUTE_UNITS = 'cpu_and_ne'  # Ultralytics' choice, kept as the default
+# Short CLI names (--compute-units) -> runner values.
+CLI_COMPUTE_UNITS = {
+    'ane': 'cpu_and_ne',
+    'gpu': 'cpu_and_gpu',
+    'all': 'all',
+    'cpu': 'cpu_only',
+}
+# 'mixed' alternates workers between the Neural Engine and the GPU.
+MIXED_COMPUTE_UNITS = ('cpu_and_ne', 'cpu_and_gpu')
 
 
 def _metadata(spec, key, default=None):

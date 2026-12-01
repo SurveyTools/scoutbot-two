@@ -50,6 +50,7 @@ import scoutbot
 from scoutbot import model_store, tile_batched
 from scoutbot._batch_mp import start_method_for
 from scoutbot._observability import aggregate_phase_ns, list_observer
+from scoutbot.tile_batched.coreml_runner import CLI_COMPUTE_UNITS, MIXED_COMPUTE_UNITS
 
 try:
     import resource
@@ -166,19 +167,38 @@ def _image_megapixels(path):
 # --- model and pipeline ------------------------------------------------------
 
 
-def _build_model(args, observer=None, model_path=None):
+def _worker_compute_units(choice, slot):
+    """Runner compute units for worker ``slot`` under ``--compute-units choice``."""
+    if choice is None:
+        return None
+    if choice == 'mixed':
+        return MIXED_COMPUTE_UNITS[slot % len(MIXED_COMPUTE_UNITS)]
+    return CLI_COMPUTE_UNITS[choice]
+
+
+def _start_method(device, compute_units):
+    """Production's rule (scoutbot._batch_mp.start_method_for) for these workers."""
+    overrides = [
+        {'compute_units': _worker_compute_units(compute_units, slot)} for slot in (0, 1)
+    ]
+    return start_method_for(device, overrides)
+
+
+def _build_model(args, observer=None, model_path=None, slot=0):
     # model_path lets the caller resolve/fetch the model once and hand every
     # worker the same local path, so N workers don't race fetch()'s download
     # and registry write (the production rule for processes=N). When model_path
     # is None (sequential/threaded, single process) the single owner fetches.
     if model_path is None:
         model_path = model_store.fetch(config=args.config, observer=observer)
+    compute_units = _worker_compute_units(args.compute_units, slot)
     return tile_batched.Yolov8DetectionModel(
         model_path=model_path,
         confidence_threshold=LOC_THRESH,
         device=args.device,
         observer=observer,
         batch_size=args.batch_size,
+        **({'compute_units': compute_units} if compute_units else {}),
     )
 
 
@@ -249,7 +269,7 @@ _mp_queue = None
 _mp_memory = None
 
 
-def _mp_init(args, event_queue, model_path):
+def _mp_init(args, event_queue, model_path, worker_counter):
     # perform_inference/load_model events fire via the model's *own* observer
     # (fixed at construction), so it is wired in here, not per call. model_path
     # is resolved once by the parent so workers don't race fetch().
@@ -257,8 +277,11 @@ def _mp_init(args, event_queue, model_path):
     _mp_args = args
     _mp_events = []
     _mp_queue = event_queue
+    with worker_counter.get_lock():  # each worker's slot, for --compute-units mixed
+        slot = worker_counter.value
+        worker_counter.value += 1
     _mp_model = _build_model(
-        args, observer=list_observer(_mp_events), model_path=model_path
+        args, observer=list_observer(_mp_events), model_path=model_path, slot=slot
     )
     _mp_memory = _warm_fixed(_mp_model, args.device)
 
@@ -291,22 +314,23 @@ def run_multiprocess(images, args):
     # Same start method as production (scoutbot._batch_mp.start_method_for):
     # forkserver workers never inherit the parent's CUDA context, and
     # torch/ultralytics are preloaded once in the server instead of per worker.
-    # MPS needs spawn (Metal fails in forked processes).
+    # Workers that use Metal (MPS, Core ML on the GPU) need spawn.
     #
     # A Manager().Queue() is used deliberately: its put() is a synchronous RPC
     # that completes before the worker task returns, so once pool.map() returns
     # every batch is already enqueued and the drain below is complete.
-    start_method = start_method_for(args.device)
+    start_method = _start_method(args.device, args.compute_units)
     ctx = multiprocessing.get_context(start_method)
     if start_method == 'forkserver':
         ctx.set_forkserver_preload(['torch', 'ultralytics'])
     model_path = model_store.fetch(config=args.config)
     manager = ctx.Manager()
     event_queue = manager.Queue()
+    worker_counter = ctx.Value('i', 0)
     with ctx.Pool(
         processes=args.processes,
         initializer=_mp_init,
-        initargs=(args, event_queue, model_path),
+        initargs=(args, event_queue, model_path, worker_counter),
     ) as pool:
         # Warm-up uses the SAME first image once per worker rather than
         # images[:processes], which would process those images twice. Pool
@@ -341,6 +365,12 @@ def _parse_args(argv=None):
     )
     ap.add_argument('--config', default='v3', help='model config (e.g. v3, v3-coreml)')
     ap.add_argument('--device', default='cuda:0', help='torch device')
+    ap.add_argument(
+        '--compute-units',
+        choices=[*CLI_COMPUTE_UNITS, 'mixed'],
+        default=None,
+        help='Core ML compute units; mixed alternates workers ANE / GPU',
+    )
     ap.add_argument(
         '--batch-size',
         type=int,
@@ -393,7 +423,10 @@ def main(argv=None):
     megapixels = _image_megapixels(images[0])
 
     print(f'Images: {len(images)} (first is warm-up, excluded from timing)')
-    print(f'Config: {args.config}  Device: {args.device}  Batch size: {args.batch_size}')
+    print(
+        f'Config: {args.config}  Device: {args.device}  Batch size: {args.batch_size}'
+        f'  Compute units: {args.compute_units or "default"}'
+    )
     print(f'Image size: {megapixels:.1f} MP')
     print(f'Modes: {", ".join(args.modes)}\n')
 
@@ -405,6 +438,7 @@ def main(argv=None):
             'config': args.config,
             'device': args.device,
             'batch_size': args.batch_size,
+            'compute_units': args.compute_units,
             'processes': args.processes if mode == 'multiprocess' else 1,
             'mean_ms_per_image': mean_ms,
             'images_per_s': count / wall_s if wall_s else float('nan'),

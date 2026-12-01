@@ -471,3 +471,220 @@ def test_mp_init_passes_batch_size_to_the_model(monkeypatch):
     _batch_mp._mp_init('/fake.pt', {'confidence_threshold': 0.45}, 'v3', 'cpu', 24)
 
     assert built['batch_size'] == 24
+
+
+class _FakeCounter:
+    """Stands in for ctx.Value('i', 0): a lock plus a mutable value."""
+
+    def __init__(self):
+        import threading
+
+        self.value = 0
+        self._lock = threading.Lock()
+
+    def get_lock(self):
+        return self._lock
+
+
+class TestWorkerOverrides:
+    def _init(self, monkeypatch, overrides, counter, times):
+        from scoutbot import _batch_mp
+
+        built = []
+
+        class FakeModel:
+            def __init__(self, **kwargs):
+                built.append(kwargs)
+
+        monkeypatch.setattr('scoutbot.tile_batched.Yolov8DetectionModel', FakeModel)
+        for _ in range(times):
+            _batch_mp._mp_init(
+                '/fake.mlpackage', {}, 'v3-coreml', 'cpu', 32, overrides, counter
+            )
+        return built
+
+    def test_successive_workers_cycle_through_the_overrides(self, monkeypatch):
+        overrides = [{'compute_units': 'cpu_and_ne'}, {'compute_units': 'cpu_and_gpu'}]
+
+        built = self._init(monkeypatch, overrides, _FakeCounter(), 3)
+
+        assert [b['compute_units'] for b in built] == [
+            'cpu_and_ne',
+            'cpu_and_gpu',
+            'cpu_and_ne',
+        ]
+
+    def test_no_overrides_pass_no_extra_arguments(self, monkeypatch):
+        built = self._init(monkeypatch, None, _FakeCounter(), 1)
+
+        assert 'compute_units' not in built[0]
+
+    def test_events_carry_the_worker_overrides(self, monkeypatch):
+        from scoutbot import _batch_mp
+
+        overrides = [{'compute_units': 'cpu_and_gpu'}]
+        self._init(monkeypatch, overrides, _FakeCounter(), 1)
+
+        def fake_pipeline(*args, observer=None, **kwargs):
+            observer.emit({'name': 'pipeline', 'duration_ns': 1})
+            return 0.5, []
+
+        monkeypatch.setattr('scoutbot.pipeline', fake_pipeline)
+        _, record, events = _batch_mp._worker_process_image('a.jpg')
+
+        assert 'error' not in record
+        assert events and all(
+            e['worker_overrides'] == {'compute_units': 'cpu_and_gpu'} for e in events
+        )
+
+    def test_counter_and_pool_come_from_one_context(self, monkeypatch):
+        ctx = _fake_ctx(_FakeAsyncResultIter([]))
+        contexts = []
+
+        def get_context(name):
+            contexts.append(name)
+            return ctx
+
+        monkeypatch.setattr('scoutbot._batch_mp.multiprocessing.get_context', get_context)
+        overrides = [{'compute_units': 'cpu_and_ne'}, {'compute_units': 'cpu_and_gpu'}]
+        submit = make_mp_submit(
+            model_path='/fake',
+            effective_run_config={},
+            config_name='v3-coreml',
+            backend_device='cpu',
+            processes=2,
+            worker_overrides=overrides,
+        )
+        list(submit(['a.jpg']))
+
+        assert len(contexts) == 1, 'one context for every primitive'
+        ctx.Value.assert_called_once_with('i', 0)
+        initargs = ctx.Pool.call_args.kwargs['initargs']
+        assert initargs[-2] == overrides
+        assert initargs[-1] is ctx.Value.return_value
+
+
+def test_summary_records_per_worker_overrides():
+    from scoutbot._observability import build_batch_summary
+
+    events = [
+        {
+            'name': 'pipeline',
+            'duration_ns': 1,
+            'worker_pid': 11,
+            'worker_overrides': {'compute_units': 'cpu_and_ne'},
+        },
+        {
+            'name': 'pipeline',
+            'duration_ns': 1,
+            'worker_pid': 12,
+            'worker_overrides': {'compute_units': 'cpu_and_gpu'},
+        },
+    ]
+    s = build_batch_summary(
+        events,
+        wall_ns=1,
+        processes=2,
+        mode='multiprocess',
+        start_method='forkserver',
+        processed=2,
+        skipped=0,
+        errors=0,
+        total=2,
+        default_pid=0,
+        base={},
+    )
+    assert s['per_worker_overrides'] == {
+        11: {'compute_units': 'cpu_and_ne'},
+        12: {'compute_units': 'cpu_and_gpu'},
+    }
+
+
+def test_summary_omits_overrides_when_none():
+    from scoutbot._observability import build_batch_summary
+
+    s = build_batch_summary(
+        [{'name': 'pipeline', 'duration_ns': 1, 'worker_pid': 11}],
+        wall_ns=1,
+        processes=1,
+        mode='multiprocess',
+        start_method='forkserver',
+        processed=1,
+        skipped=0,
+        errors=0,
+        total=1,
+        default_pid=0,
+        base={},
+    )
+    assert 'per_worker_overrides' not in s
+
+
+@pytest.mark.parametrize(
+    'overrides,expected',
+    [
+        (None, 'forkserver'),
+        ([{'compute_units': 'cpu_and_ne'}], 'forkserver'),
+        ([{'compute_units': 'cpu_only'}], 'forkserver'),
+        ([{'compute_units': 'cpu_and_gpu'}], 'spawn'),
+        ([{'compute_units': 'all'}], 'spawn'),
+        ([{'compute_units': 'cpu_and_ne'}, {'compute_units': 'cpu_and_gpu'}], 'spawn'),
+    ],
+)
+def test_metal_compute_units_need_spawn(overrides, expected):
+    # Core ML on the GPU uses Metal, which fails intermittently in forked
+    # workers ("Unable to reach MTLCompilerService"), exactly as MPS does.
+    from scoutbot._batch_mp import start_method_for
+
+    assert start_method_for('cpu', overrides) == expected
+
+
+def test_mp_submit_spawns_for_gpu_overrides(monkeypatch):
+    ctx = _fake_ctx(_FakeAsyncResultIter([]))
+    requested = []
+    monkeypatch.setattr(
+        'scoutbot._batch_mp.multiprocessing.get_context',
+        lambda name: requested.append(name) or ctx,
+    )
+    submit = make_mp_submit(
+        model_path='/fake',
+        effective_run_config={},
+        config_name='v3-coreml',
+        backend_device='cpu',
+        processes=2,
+        worker_overrides=[
+            {'compute_units': 'cpu_and_ne'},
+            {'compute_units': 'cpu_and_gpu'},
+        ],
+    )
+    list(submit(['a.jpg']))
+
+    assert requested == ['spawn']
+    assert not ctx.set_forkserver_preload.called
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sys.platform != 'darwin', reason='Core ML runs only on macOS')
+def test_mixed_coreml_workers_end_to_end_on_darwin(real_image):
+    # Regression: GPU workers aborted in forkserver children (Metal); mixed runs
+    # must spawn, and both kinds of worker must actually serve images.
+    config, device, model_path = _platform_model()
+    submit = make_mp_submit(
+        model_path=model_path,
+        effective_run_config=_RUN_CONFIG,
+        config_name=config,
+        backend_device=device,
+        processes=2,
+        batch_size=32,
+        worker_overrides=[
+            {'compute_units': 'cpu_and_ne'},
+            {'compute_units': 'cpu_and_gpu'},
+        ],
+    )
+
+    results = list(submit([real_image] * 6))
+
+    assert [r[1].get('error') for r in results] == [None] * 6
+    units = {
+        e['worker_overrides']['compute_units'] for _, _, events in results for e in events
+    }
+    assert units == {'cpu_and_ne', 'cpu_and_gpu'}

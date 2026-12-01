@@ -300,14 +300,14 @@ class TestMeasuredCostTable:
     def test_apple_backends_are_measured_and_cuda_is_not_borrowed(self):
         from scoutbot._resources import COSTS
 
-        assert {'mps', 'coreml'} <= set(COSTS)
+        assert {'mps', 'coreml', 'coreml-gpu', 'coreml-mixed'} <= set(COSTS)
         for backend, cost in COSTS.items():
             assert cost.good_batch_sizes == tuple(sorted(cost.good_batch_sizes))
             assert cost.good_batch_sizes[0] == 1
             assert cost.accelerator_cap >= 1
             assert cost.measured, f'{backend} must say where its numbers came from'
 
-    @pytest.mark.parametrize('backend', ['mps', 'coreml'])
+    @pytest.mark.parametrize('backend', ['mps', 'coreml', 'coreml-gpu', 'coreml-mixed'])
     def test_auto_on_a_16_gb_mac_fits_and_uses_fewer_workers_than_48_gb(self, backend):
         from scoutbot._resources import COSTS
 
@@ -323,3 +323,31 @@ class TestMeasuredCostTable:
         small, large = chosen(16 * 0.6), chosen(48 * 0.8)  # typical free memory
         assert not small.warnings and not large.warnings
         assert small.processes <= large.processes <= COSTS[backend].accelerator_cap
+
+
+@pytest.mark.parametrize(
+    'compute_units,expected',
+    [
+        (None, 'coreml'),
+        ('cpu_and_ne', 'coreml'),
+        ('cpu_and_gpu', 'coreml-gpu'),
+        ('mixed', 'coreml-mixed'),
+        ('all', 'coreml-all'),
+        ('cpu_only', 'coreml-cpu'),
+    ],
+)
+def test_backend_for_coreml_compute_units(compute_units, expected):
+    from scoutbot._resources import backend_for
+
+    assert backend_for('/m/x.mlpackage', 'cpu', compute_units) == expected
+
+
+def test_mixed_auto_on_a_large_mac_runs_two_of_each():
+    chosen = plan(
+        _res(48 * 0.6, cores=18),
+        backend='coreml-mixed',
+        image_megapixels=60.2,
+        requested_processes='auto',
+        requested_batch_size=None,
+    )
+    assert (chosen.processes, chosen.batch_size) == (4, 32)

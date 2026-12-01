@@ -186,7 +186,44 @@ def _first_image_megapixels(filepaths):
     return None
 
 
-def _plan_resources(filepaths, model_path, backend_device, processes):
+def _validate_compute_units(compute_units, model_path, *, allow_mixed=True):
+    """Refuse compute units a run can't honour, rather than ignore them (P3)."""
+    from scoutbot.tile_batched.coreml_runner import COMPUTE_UNITS
+
+    if compute_units is None:
+        return
+    allowed = [*COMPUTE_UNITS, 'mixed'] if allow_mixed else list(COMPUTE_UNITS)
+    if compute_units not in allowed:
+        raise ValueError(f'compute_units must be one of {allowed}, got {compute_units!r}')
+    if not str(model_path).endswith('.mlpackage'):
+        raise ValueError(
+            f'compute_units applies only to Core ML (.mlpackage) models, '
+            f'not {model_path!r}'
+        )
+
+
+def _worker_overrides(compute_units):
+    """Per-worker model arguments: one entry for a single unit, alternating for mixed."""
+    from scoutbot.tile_batched.coreml_runner import MIXED_COMPUTE_UNITS
+
+    if compute_units is None:
+        return None
+    if compute_units == 'mixed':
+        return [{'compute_units': units} for units in MIXED_COMPUTE_UNITS]
+    return [{'compute_units': compute_units}]
+
+
+def _check_mixed_workers(compute_units, processes):
+    if compute_units == 'mixed' and processes < 2:
+        # Running Neural Engine only instead would be a silent fallback.
+        raise ValueError(
+            f"compute_units='mixed' needs at least 2 workers (one Neural Engine, "
+            f"one GPU), but this run has {processes} worker; use 'cpu_and_ne' or "
+            f'free memory for a second worker'
+        )
+
+
+def _plan_resources(filepaths, model_path, backend_device, processes, compute_units=None):
     """Probe this run's resources and choose its worker count and batch size.
 
     Returns ``(processes, batch_size, resources_record)``; the record is the
@@ -198,7 +235,7 @@ def _plan_resources(filepaths, model_path, backend_device, processes):
     resources = _resources.probe(backend_device)
     chosen = _resources.plan(
         resources,
-        backend=_resources.backend_for(model_path, backend_device),
+        backend=_resources.backend_for(model_path, backend_device, compute_units),
         image_megapixels=_first_image_megapixels(filepaths),
         requested_processes=processes,
         requested_batch_size=_tile_main.DETECTOR_BATCH_SIZE,
@@ -238,6 +275,7 @@ def pipeline(
     perform_standard_pred=False,
     postprocess_class_agnostic=True,
     observer=None,
+    compute_units=None,
 ):
     """
     Run the ML pipeline on a given image filepath and return the detections.
@@ -269,6 +307,11 @@ def pipeline(
         overlap_width_ratio (float): horizontal overlap ratio between slices
         perform_standard_pred (bool): also run standard (non-sliced) prediction
         postprocess_class_agnostic (bool): apply class-agnostic NMS
+        compute_units (str, optional): Core ML compute units for the model this
+            call loads: ``'cpu_and_ne'`` (default), ``'cpu_and_gpu'``,
+            ``'all'`` or ``'cpu_only'``. Ignored when
+            ``batched_detection_model`` is given. Raises ``ValueError`` for a
+            ``.pt`` model.
 
     Returns:
         tuple ( float, list ( dict ) ): wic score (max detection confidence), list of detections
@@ -286,10 +329,12 @@ def pipeline(
         else:
             yolov8_model_path = loc.fetch(config=config, **observer_kwargs)
 
+        _validate_compute_units(compute_units, yolov8_model_path, allow_mixed=False)
         batched_detection_model = tile_batched.Yolov8DetectionModel(
             model_path=yolov8_model_path,
             confidence_threshold=loc_thresh,
             device=backend_device,
+            **({'compute_units': compute_units} if compute_units is not None else {}),
             **observer_kwargs,
         )
 
@@ -390,6 +435,7 @@ def batch(
     show_progress=True,
     observer=None,
     processes=1,
+    compute_units=None,
 ):
     """
     Run the ML pipeline on a batch of image filepaths and return detections.
@@ -420,6 +466,14 @@ def batch(
             (e.g. Windows), a warning is logged and the sequential path runs.
             The tiles-per-call batch size is planned the same way unless
             ``DETECTOR_BATCH_SIZE`` is set.
+        compute_units (str, optional): Core ML compute units:
+            ``'cpu_and_ne'`` (default), ``'cpu_and_gpu'``, ``'all'``,
+            ``'cpu_only'``, or ``'mixed'``, which alternates workers between
+            the Neural Engine and the GPU and needs at least 2 processes.
+            Mixed runs are not bit-for-bit repeatable: which worker an image
+            lands on varies, and near-threshold detections can differ by
+            fp16 jitter (|delta conf| <= ~0.01). Raises ``ValueError`` for a
+            ``.pt`` model.
 
     Returns:
         tuple ( list ( float ), list ( list ( dict ) ) ): list of wic scores, list of detection lists
@@ -451,9 +505,13 @@ def batch(
         perform_standard_pred=perform_standard_pred,
         postprocess_class_agnostic=postprocess_class_agnostic,
     )
+    _validate_compute_units(compute_units, model_path)
+    if processes != 'auto':
+        _check_mixed_workers(compute_units, processes)
     processes, batch_size, resources_record = _plan_resources(
-        filepaths, model_path, backend_device, processes
+        filepaths, model_path, backend_device, processes, compute_units
     )
+    _check_mixed_workers(compute_units, processes)
     if processes > 1:
         processes = _batch_mp._effective_processes(processes)
 
@@ -464,6 +522,7 @@ def batch(
             confidence_threshold=loc_thresh,
             device=backend_device,
             batch_size=batch_size,
+            compute_units=compute_units,
             **observer_kwargs,
         )
 
@@ -481,6 +540,7 @@ def batch(
                 backend_device=backend_device,
                 processes=processes,
                 batch_size=batch_size,
+                worker_overrides=_worker_overrides(compute_units),
             )
             # Each unique path is inferred once; duplicates reuse its result.
             unique_filepaths = list(dict.fromkeys(filepaths))
@@ -558,6 +618,7 @@ def batch(
                 'file_count': len(filepaths),
                 'processed': len(mp_results) if processes > 1 else len(wic_list),
                 'processes': processes,
+                'compute_units': compute_units,
                 'resources': _resources.finish_record(resources_record),
                 'error_type': type(exc).__name__,
             },
@@ -582,6 +643,7 @@ def batch(
                     'file_count': len(filepaths),
                     'processed': len(wic_list),
                     'processes': processes,
+                    'compute_units': compute_units,
                     'resources': _resources.finish_record(resources_record),
                 },
             )
@@ -604,6 +666,7 @@ def batch_resumable(
     observer=None,
     processes=1,
     summary_json=None,
+    compute_units=None,
 ):
     """
     Process images with automatic resume capability.
@@ -643,6 +706,14 @@ def batch_resumable(
             batch summary (counts, timing, throughput) is written to this
             path as JSON on completion, in both sequential and multiprocess
             modes.
+        compute_units (str, optional): Core ML compute units:
+            ``'cpu_and_ne'`` (default), ``'cpu_and_gpu'``, ``'all'``,
+            ``'cpu_only'``, or ``'mixed'``, which alternates workers between
+            the Neural Engine and the GPU and needs at least 2 processes.
+            Mixed runs are not bit-for-bit repeatable: which worker an image
+            lands on varies, and near-threshold detections can differ by
+            fp16 jitter (|delta conf| <= ~0.01). Raises ``ValueError`` for a
+            ``.pt`` model.
 
     Returns:
         dict: Summary with keys 'processed', 'skipped', 'errors', 'total'
@@ -715,9 +786,13 @@ def batch_resumable(
         perform_standard_pred=perform_standard_pred,
         postprocess_class_agnostic=postprocess_class_agnostic,
     )
+    _validate_compute_units(compute_units, model_path)
+    if processes != 'auto':
+        _check_mixed_workers(compute_units, processes)
     processes, batch_size, resources_record = _plan_resources(
-        remaining, model_path, backend_device, processes
+        remaining, model_path, backend_device, processes, compute_units
     )
+    _check_mixed_workers(compute_units, processes)
     if processes > 1:
         # Spawn-only platforms (e.g. Windows) have no 'forkserver' context; drop
         # to sequential with a warning instead of crashing later in the pool.
@@ -736,6 +811,7 @@ def batch_resumable(
             backend_device=backend_device,
             processes=processes,
             batch_size=batch_size,
+            worker_overrides=_worker_overrides(compute_units),
         )
         progress_bar = tqdm(
             total=len(remaining),
@@ -754,7 +830,9 @@ def batch_resumable(
                 submit,
                 summary_meta={
                     'mode': 'multiprocess',
-                    'start_method': _batch_mp.start_method_for(backend_device),
+                    'start_method': _batch_mp.start_method_for(
+                        backend_device, _worker_overrides(compute_units)
+                    ),
                     'processes': processes,
                     'default_pid': os.getpid(),
                     'resources': resources_record,
@@ -765,6 +843,7 @@ def batch_resumable(
                         if str(model_path).endswith('.mlpackage')
                         else 'pt',
                         'device': backend_device,
+                        'compute_units': compute_units,
                         'output_path': str(output_path),
                         'file_count': len(filepaths),
                     },
@@ -786,6 +865,7 @@ def batch_resumable(
         confidence_threshold=loc_thresh,
         device=backend_device,
         batch_size=batch_size,
+        compute_units=compute_units,
         **observer_kwargs,
     )
 
@@ -878,6 +958,7 @@ def batch_resumable(
             'config': config,
             'backend': 'coreml' if str(model_path).endswith('.mlpackage') else 'pt',
             'device': backend_device,
+            'compute_units': compute_units,
             'output_path': str(output_path),
             'file_count': len(filepaths),
         },
