@@ -190,7 +190,8 @@ def test_chunks_are_bounded_views_covering_every_tile(tmp_path):
     assert all(not tile.flags.owndata for c in model.calls for tile in c)
 
 
-def test_coreml_model_is_sent_one_tile_at_a_time(tmp_path):
+def test_coreml_model_is_batched_like_any_other(tmp_path):
+    # Core ML runs through scoutbot's own runner, which takes a batch.
     path = tmp_path / 'img.png'
     Image.fromarray(_blob_image(1100, 700, 10)).save(path)
     model = BlobDetector(0.3)
@@ -205,7 +206,7 @@ def test_coreml_model_is_sent_one_tile_at_a_time(tmp_path):
         **SLICE,
     )
 
-    assert model.calls and all(len(c) == 1 for c in model.calls)
+    assert [len(c) for c in model.calls] == [len(get_slice_bboxes(700, 1100, **SLICE))]
 
 
 def test_image_is_decoded_once(tmp_path):

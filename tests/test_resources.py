@@ -306,7 +306,6 @@ class TestMeasuredCostTable:
             assert cost.good_batch_sizes[0] == 1
             assert cost.accelerator_cap >= 1
             assert cost.measured, f'{backend} must say where its numbers came from'
-        assert COSTS['coreml'].good_batch_sizes == (1,), 'Core ML batches only in Phase 3'
 
     @pytest.mark.parametrize('backend', ['mps', 'coreml'])
     def test_auto_on_a_16_gb_mac_fits_and_uses_fewer_workers_than_48_gb(self, backend):

@@ -83,7 +83,7 @@ CONFIGS = {
         'name': 'yolov8-onecls.kaza.mlpackage',
         'backend': 'coreml',
         'source': 'v3',
-        'compute_units_requested': 'all',
+        'compute_units_requested': 'cpu_and_ne',  # the runner's default; Ultralytics' too
         'thresh': 0.45,
         'slice_height': 512,
         'slice_width': 512,
@@ -96,7 +96,7 @@ CONFIGS = {
         'name': 'yolov8-cls.kaza.mlpackage',
         'backend': 'coreml',
         'source': 'v3-cls',
-        'compute_units_requested': 'all',
+        'compute_units_requested': 'cpu_and_ne',  # the runner's default; Ultralytics' too
         'thresh': 0.45,
         'slice_height': 512,
         'slice_width': 512,

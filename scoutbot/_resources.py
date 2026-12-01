@@ -80,18 +80,20 @@ COSTS: dict[str, WorkerCost] = {
         accelerator_cap=2,
         measured=_APPLE_MEASURED,
     ),
-    # Core ML runs one tile per call until scoutbot owns the runner, so batch
-    # size has no cost yet. Neural Engine allocations are not visible in RSS.
+    # scoutbot's CoreMLTileRunner on the Neural Engine (cpu_and_ne). Neural
+    # Engine allocations are not visible in RSS, so this is the host side only.
+    # Batch 32 took 1.69 -> 1.46 s/img at 60 MP; 128 was no faster and cost
+    # ~500 MB more. Per tile: ~2 MB up to 32, ~4.5 MB at 128 (the larger is used).
     'coreml': WorkerCost(
         fixed_bytes=600 * _MB,
-        per_mp_bytes=16 * _MB,
-        per_tile_bytes=0,
+        per_mp_bytes=12 * _MB,
+        per_tile_bytes=5 * _MB,
         gpu_fixed_bytes=None,
         gpu_per_tile_bytes=None,
-        good_batch_sizes=(1,),
-        # 0.40 -> 0.78 img/s at 2 workers; 4 (0.74) and 8 (0.81) are no better:
-        # the Neural Engine saturates once SAHI's per-tile CPU work is gone.
-        accelerator_cap=2,
+        good_batch_sizes=(1, 8, 32),
+        # 0.69 -> 0.82 / 0.87 / 0.89 img/s at 2 / 3 / 4 workers (batch 32):
+        # the Neural Engine saturates near its raw ~0.93 img/s for 425 tiles.
+        accelerator_cap=3,
         measured=_APPLE_MEASURED,
     ),
 }

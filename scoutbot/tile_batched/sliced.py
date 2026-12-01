@@ -36,10 +36,6 @@ def sliced_predict(
 ) -> PredictionResult:
     if batch_size < 1:
         raise ValueError(f'batch_size must be >= 1, got {batch_size}')
-    # Ultralytics' Core ML backend runs only the first tile of a list; until
-    # scoutbot runs Core ML itself, send it one tile per call.
-    if getattr(detection_model, '_coreml', False):
-        batch_size = 1
 
     image_pil = read_image_as_pil(image)  # EXIF transpose, as slice_image does
     width, height = image_pil.size

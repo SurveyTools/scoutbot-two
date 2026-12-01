@@ -16,6 +16,8 @@ class TestLoadModelPlatformGuard:
 
         instance = MagicMock(spec=Yolov8DetectionModel)
         instance.model_path = '/fake/model.mlpackage'
+        instance.compute_units = None
+        instance.confidence_threshold = 0.45
 
         with patch.object(sys, 'platform', 'linux'):
             with pytest.raises(RuntimeError, match='macOS'):
@@ -27,11 +29,12 @@ class TestLoadModelPlatformGuard:
 
         instance = MagicMock(spec=Yolov8DetectionModel)
         instance.model_path = '/fake/model.mlpackage'
+        instance.compute_units = None
+        instance.confidence_threshold = 0.45
 
         with (
             patch.object(sys, 'platform', 'darwin'),
-            patch('scoutbot.tile_batched.main._coreml_input_size', return_value=512),
-            patch('ultralytics.YOLO'),
+            patch('scoutbot.tile_batched.coreml_runner.CoreMLTileRunner'),
         ):
             Yolov8DetectionModel.load_model(instance)  # must not raise
 
@@ -118,141 +121,6 @@ class TestPerformInferenceConfKwarg:
             'without it, Ultralytics defaults to conf=0.25 and wastes ANE compute'
         )
         assert call_kwargs['conf'] == 0.45
-
-    def test_predict_receives_conf_kwarg_for_coreml(self):
-        """CoreML path must also receive conf=confidence_threshold alongside imgsz."""
-        import numpy as np
-        import torch
-
-        from scoutbot.tile_batched.main import Yolov8DetectionModel
-
-        instance = MagicMock(spec=Yolov8DetectionModel)
-        instance._coreml = True
-        instance._coreml_imgsz = 512
-        instance.batch_size = 128
-        instance.device = 'cpu'
-        instance.confidence_threshold = 0.45
-        instance.model = MagicMock()
-
-        fake_boxes = MagicMock()
-        fake_boxes.data = torch.zeros((0, 6))
-        fake_result = MagicMock()
-        fake_result.boxes = fake_boxes
-        instance.model.predict.return_value = [fake_result]
-
-        Yolov8DetectionModel.perform_inference(
-            instance, [np.zeros((512, 512, 3), dtype=np.uint8)]
-        )
-
-        call_kwargs = instance.model.predict.call_args.kwargs
-        assert call_kwargs.get('conf') == 0.45
-        assert call_kwargs.get('imgsz') == 512
-
-
-def _mock_inference_instance(coreml, results_per_call=None):
-    """A Yolov8DetectionModel stand-in whose model.predict echoes one empty result per tile."""
-    import torch
-
-    from scoutbot.tile_batched.main import Yolov8DetectionModel
-
-    instance = MagicMock(spec=Yolov8DetectionModel)
-    instance._coreml = coreml
-    instance._coreml_imgsz = 512
-    instance.batch_size = 128
-    instance.device = 'cpu'
-    instance.confidence_threshold = 0.45
-    instance.model = MagicMock()
-
-    def _predict(source, **kwargs):
-        fake_result = MagicMock()
-        fake_result.boxes.data = torch.zeros((0, 6))
-        n = len(source) if results_per_call is None else results_per_call
-        return [fake_result] * n
-
-    instance.model.predict.side_effect = _predict
-    return instance
-
-
-class TestPerformInferenceChannelOrder:
-    """Ultralytics treats numpy input as BGR; SAHI hands over RGB tiles."""
-
-    @pytest.mark.parametrize('coreml', [False, True])
-    def test_predict_receives_bgr_tiles(self, coreml):
-        import numpy as np
-
-        from scoutbot.tile_batched.main import Yolov8DetectionModel
-
-        tile = np.zeros((512, 512, 3), dtype=np.uint8)
-        tile[..., 0], tile[..., 1], tile[..., 2] = 10, 20, 30  # R, G, B
-        instance = _mock_inference_instance(coreml)
-
-        Yolov8DetectionModel.perform_inference(instance, [tile])
-
-        sent = instance.model.predict.call_args.kwargs['source'][0]
-        assert tuple(sent[0, 0]) == (30, 20, 10)
-        assert tuple(tile[0, 0]) == (10, 20, 30), 'caller tile must not be mutated'
-
-
-class TestPerformInferenceDroppedTiles:
-    """Ultralytics' Core ML backend runs only im[0] of a list; that must raise, not drop."""
-
-    def test_fewer_results_than_tiles_raises(self):
-        import numpy as np
-
-        from scoutbot.tile_batched.main import Yolov8DetectionModel
-
-        instance = _mock_inference_instance(coreml=True, results_per_call=1)
-        tiles = [np.zeros((512, 512, 3), dtype=np.uint8) for _ in range(3)]
-
-        with pytest.raises(RuntimeError, match=r'1 .*3|3 .*1'):
-            Yolov8DetectionModel.perform_inference(instance, tiles)
-
-    def test_matching_counts_do_not_raise(self):
-        import numpy as np
-
-        from scoutbot.tile_batched.main import Yolov8DetectionModel
-
-        instance = _mock_inference_instance(coreml=False)
-        tiles = [np.zeros((512, 512, 3), dtype=np.uint8) for _ in range(3)]
-
-        Yolov8DetectionModel.perform_inference(instance, tiles)
-
-        assert len(instance._original_predictions) == 3
-
-
-class TestCoremlInputSize:
-    """Unit tests for _coreml_input_size() — no coremltools installation needed."""
-
-    def test_reads_width_from_model_spec(self):
-        # Import outside the patch context so torch and friends stay in sys.modules
-        # after the context exits.  The mock only needs to be active when the function
-        # is *called* (that's when `import coremltools as ct` executes lazily).
-        from scoutbot.tile_batched.main import _coreml_input_size
-
-        mock_ct = MagicMock()
-        mock_spec = MagicMock()
-        mock_spec.description.input[0].type.imageType.width = 512
-        mock_ct.models.MLModel.return_value.get_spec.return_value = mock_spec
-
-        with patch.dict(sys.modules, {'coremltools': mock_ct}):
-            result = _coreml_input_size('/fake/model.mlpackage')
-
-        assert result == 512
-        mock_ct.models.MLModel.assert_called_once_with('/fake/model.mlpackage')
-
-    def test_returns_int(self):
-        from scoutbot.tile_batched.main import _coreml_input_size
-
-        mock_ct = MagicMock()
-        mock_spec = MagicMock()
-        mock_spec.description.input[0].type.imageType.width = '640'  # str input
-        mock_ct.models.MLModel.return_value.get_spec.return_value = mock_spec
-
-        with patch.dict(sys.modules, {'coremltools': mock_ct}):
-            result = _coreml_input_size('/fake/model.mlpackage')
-
-        assert isinstance(result, int)
-        assert result == 640
 
 
 class TestYolov8DetectionModelInit:
@@ -352,11 +220,12 @@ class TestLoadModelStoresComputeUnitsActual:
 
         instance = MagicMock(spec=Yolov8DetectionModel)
         instance.model_path = '/fake/model.mlpackage'
+        instance.compute_units = None
+        instance.confidence_threshold = 0.45
 
         with (
             patch.object(sys, 'platform', 'darwin'),
-            patch('scoutbot.tile_batched.main._coreml_input_size', return_value=512),
-            patch('ultralytics.YOLO'),
+            patch('scoutbot.tile_batched.coreml_runner.CoreMLTileRunner'),
             patch(
                 'scoutbot.tile_batched.main._resolve_compute_units_actual',
                 return_value='cpu_and_gpu',
@@ -395,11 +264,8 @@ class TestPerformInferenceComputeUnitsActual:
         observer = list_observer(events)
         instance.observer = observer
 
-        fake_boxes = MagicMock()
-        fake_boxes.data = torch.zeros((0, 6))
-        fake_result = MagicMock()
-        fake_result.boxes = fake_boxes
-        instance.model.predict.return_value = [fake_result]
+        instance.compute_units = None
+        instance.model.predict.return_value = [torch.zeros((0, 6))]
 
         Yolov8DetectionModel.perform_inference(
             instance, [np.zeros((512, 512, 3), dtype=np.uint8)]
@@ -562,3 +428,105 @@ class TestOutOfMemoryBackoff:
             Yolov8DetectionModel.perform_inference(instance, self._tiles(3))
         assert instance.batch_size == 128
         assert instance.calls == [3]
+
+
+class TestCoreMLRunnerPath:
+    """Core ML models run through scoutbot's CoreMLTileRunner, not Ultralytics."""
+
+    def _coreml_instance(self, compute_units='cpu_and_gpu'):
+        import torch
+
+        from scoutbot._observability import list_observer
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        instance = MagicMock(spec=Yolov8DetectionModel)
+        instance._coreml = True
+        instance.batch_size = 4
+        instance.device = 'cuda:0'  # the CLI default leaks through; must be ignored
+        instance.confidence_threshold = 0.45
+        instance.compute_units = compute_units
+        instance.events = []
+        instance.observer = list_observer(instance.events)
+        instance.model = MagicMock()
+        instance.model.predict.side_effect = lambda tiles: [
+            torch.tensor([[0, 0, 1, 1, 0.9, 0], [0, 0, 1, 1, 0.3, 0]]) for _ in tiles
+        ]
+        return instance
+
+    def test_load_model_builds_the_runner_with_compute_units(self):
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        instance = MagicMock(spec=Yolov8DetectionModel)
+        instance.model_path = '/fake/model.mlpackage'
+        instance.compute_units = None
+        instance.confidence_threshold = 0.45
+        instance.compute_units = 'cpu_and_gpu'
+        instance.confidence_threshold = 0.45
+
+        with (
+            patch.object(sys, 'platform', 'darwin'),
+            patch('scoutbot.tile_batched.coreml_runner.CoreMLTileRunner') as runner_cls,
+        ):
+            Yolov8DetectionModel.load_model(instance)
+
+        runner_cls.assert_called_once_with(
+            '/fake/model.mlpackage', compute_units='cpu_and_gpu', conf=0.45
+        )
+        instance.set_model.assert_called_once_with(runner_cls.return_value)
+        assert instance._coreml is True
+
+    def test_tiles_go_to_the_runner_in_rgb_and_batches(self):
+        import numpy as np
+
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        instance = self._coreml_instance()
+        tile = np.zeros((512, 512, 3), dtype=np.uint8)
+        tile[..., 0], tile[..., 2] = 10, 30
+        tiles = [tile] * 10
+
+        Yolov8DetectionModel.perform_inference(instance, tiles)
+
+        calls = [c.args[0] for c in instance.model.predict.call_args_list]
+        assert [len(c) for c in calls] == [4, 4, 2]
+        assert tuple(calls[0][0][0, 0]) == (10, 0, 30), 'runner takes RGB'
+        preds = instance._original_predictions
+        assert len(preds) == 10 and all(p.shape == (1, 6) for p in preds)
+
+    def test_event_reports_requested_compute_units(self):
+        import numpy as np
+
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        instance = self._coreml_instance('cpu_and_gpu')
+        Yolov8DetectionModel.perform_inference(
+            instance, [np.zeros((8, 8, 3), dtype=np.uint8)]
+        )
+
+        event = next(e for e in instance.events if e['name'] == 'perform_inference')
+        assert event['compute_units_requested'] == 'cpu_and_gpu'
+        assert event['backend'] == 'coreml'
+        assert event['device'] == 'coreml'
+
+    def test_compute_units_with_a_pt_model_raises(self):
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        with pytest.raises(ValueError, match='compute_units.*Core ML'):
+            Yolov8DetectionModel(
+                model_path='/fake/model.pt',
+                confidence_threshold=0.45,
+                device='cpu',
+                compute_units='cpu_and_gpu',
+            )
+
+    def test_compute_units_stored_for_coreml(self):
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        with patch.object(Yolov8DetectionModel, 'load_model'):
+            model = Yolov8DetectionModel(
+                model_path='/fake/model.mlpackage',
+                confidence_threshold=0.45,
+                device='cpu',
+                compute_units='all',
+            )
+        assert model.compute_units == 'all'

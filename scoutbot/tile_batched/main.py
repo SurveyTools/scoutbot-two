@@ -26,15 +26,6 @@ def _env_batch_size() -> Optional[int]:
 DETECTOR_BATCH_SIZE = _env_batch_size()
 
 
-def _coreml_input_size(model_path) -> int:
-    """Read the fixed square input size (pixels) baked into a Core ML .mlpackage."""
-    import coremltools as ct
-
-    spec = ct.models.MLModel(str(model_path)).get_spec()
-    image_type = spec.description.input[0].type.imageType
-    return int(image_type.width)
-
-
 def _resolve_compute_units_actual(model_path) -> 'str | None':
     """Probe the actual compute units used by a loaded Core ML model.
 
@@ -98,8 +89,18 @@ class Yolov8DetectionModel(_Base):
         *args,
         observer=None,
         batch_size: Optional[int] = None,
+        compute_units: Optional[str] = None,
         **kwargs,
     ):
+        if compute_units is not None and not str(kwargs.get('model_path', '')).endswith(
+            '.mlpackage'
+        ):
+            # Refuse rather than silently ignore: compute units mean nothing to torch.
+            raise ValueError(
+                f'compute_units={compute_units!r} applies only to Core ML (.mlpackage) '
+                f'models, not {kwargs.get("model_path")!r}'
+            )
+        self.compute_units = compute_units
         self.observer = observer
         if batch_size is None:
             batch_size = DETECTOR_BATCH_SIZE
@@ -120,12 +121,12 @@ class Yolov8DetectionModel(_Base):
         super().__init__(*args, **kwargs)
 
     def load_model(self):
-        # Core ML (.mlpackage) bundles need special handling that the base
-        # UltralyticsDetectionModel doesn't provide:
-        #   - task='detect': without it, a '-cls' filename is mis-guessed as a
-        #     classifier and result.boxes comes back None.
-        #   - no model.to(device): Ultralytics routes Core ML through its own
-        #     runtime, so a torch device (esp. the cuda:0 default) is invalid here.
+        # Core ML (.mlpackage) bundles run through scoutbot's own runner (see
+        # coreml_runner.py) instead of Ultralytics' Core ML backend, which pins
+        # the Neural Engine and runs only the first tile of a batch. No
+        # model.to(device): a torch device (esp. the cuda:0 default) means
+        # nothing to Core ML. For .pt models, task='detect' stops a '-cls'
+        # filename being mis-guessed as a classifier (result.boxes = None).
         started_ns = perf_counter_ns()
         observer = getattr(self, 'observer', None)
         try:
@@ -136,17 +137,19 @@ class Yolov8DetectionModel(_Base):
                         f'current platform is {sys.platform!r}. '
                         f'Use a .pt config instead (e.g. config="v3").'
                     )
-                from ultralytics import YOLO
+                from scoutbot.tile_batched import coreml_runner
 
                 self._coreml = True
-                # The export has a FIXED input size (static shapes are an ANE
-                # requirement). Ultralytics' predict() otherwise defaults to imgsz=640
-                # and Core ML rejects the mismatch, so read the real size off the model.
-                self._coreml_imgsz = _coreml_input_size(self.model_path)
                 self._compute_units_actual = _resolve_compute_units_actual(
                     self.model_path
                 )
-                self.set_model(YOLO(self.model_path, task='detect'))
+                self.set_model(
+                    coreml_runner.CoreMLTileRunner(
+                        self.model_path,
+                        compute_units=self.compute_units,
+                        conf=self.confidence_threshold,
+                    )
+                )
                 return
 
             from ultralytics import YOLO
@@ -176,9 +179,9 @@ class Yolov8DetectionModel(_Base):
         if self.model is None:
             raise ValueError('Model is not loaded, call .load_model() first')
 
-        # Core ML inference is dispatched by Ultralytics regardless of the nominal
-        # torch device; force 'cpu' so the cuda:0 default is never passed through.
-        device = 'cpu' if self._coreml else self.device
+        # Core ML picks its hardware from compute units, never the torch device
+        # (the cuda:0 CLI default would otherwise be reported).
+        device = 'coreml' if self._coreml else self.device
 
         started_ns = perf_counter_ns()
         observer = getattr(self, 'observer', None)
@@ -190,30 +193,33 @@ class Yolov8DetectionModel(_Base):
         # external callers may pass a list for true batch inference.
         if isinstance(images, np.ndarray):
             images = [images]
-        # Ultralytics treats numpy input as BGR and flips it to RGB, while SAHI
-        # hands over RGB tiles (SAHI's own UltralyticsDetectionModel passes
-        # image[:, :, ::-1] for the same reason). A view, so the caller's tile
-        # is untouched and no copy is made here.
-        images = [image[:, :, ::-1] for image in images]
+        if not self._coreml:
+            # Ultralytics treats numpy input as BGR and flips it to RGB, while
+            # SAHI hands over RGB tiles (SAHI's own UltralyticsDetectionModel
+            # passes image[:, :, ::-1] for the same reason). A view, so the
+            # caller's tile is untouched and no copy is made here. The Core ML
+            # runner takes RGB directly: the model's input colour space is RGB.
+            images = [image[:, :, ::-1] for image in images]
 
         batch_size = batch_size or self.batch_size
         all_preds = []
 
         try:
             predict_kwargs = {'conf': self.confidence_threshold}
-            if self._coreml:
-                predict_kwargs['imgsz'] = self._coreml_imgsz
 
             i = 0
             while i < len(images):
                 chunk = images[i : i + batch_size]
                 try:
-                    preds = self.model.predict(
-                        source=chunk,
-                        verbose=False,
-                        device=device,
-                        **predict_kwargs,
-                    )
+                    if self._coreml:
+                        preds = self.model.predict(chunk)
+                    else:
+                        preds = self.model.predict(
+                            source=chunk,
+                            verbose=False,
+                            device=device,
+                            **predict_kwargs,
+                        )
                 except Exception as exc:
                     if batch_size == 1 or not _is_out_of_memory(exc):
                         raise
@@ -222,8 +228,8 @@ class Yolov8DetectionModel(_Base):
                 all_preds.extend(preds)
                 i += len(chunk)
 
-            # Ultralytics' Core ML backend runs only im[0] of a static-shape
-            # model, so a multi-tile list silently comes back with one result.
+            # Ultralytics' Core ML backend ran only im[0] of a static-shape
+            # model, so a multi-tile list silently came back with one result.
             # Losing tiles means losing animals; refuse rather than drop them.
             if len(all_preds) != len(images):
                 raise RuntimeError(
@@ -231,11 +237,15 @@ class Yolov8DetectionModel(_Base):
                     f'{len(images)} tiles; tiles would be silently dropped'
                 )
 
+            if self._coreml:  # the runner returns (n, 6) tensors directly
+                boxes = list(all_preds)
+            else:
+                boxes = [
+                    result.boxes.data if result.boxes is not None else torch.zeros((0, 6))
+                    for result in all_preds
+                ]
             self._original_predictions = [
-                result.boxes.data[result.boxes.data[:, 4] >= self.confidence_threshold]
-                if result.boxes is not None
-                else torch.zeros((0, 6))
-                for result in all_preds
+                b[b[:, 4] >= self.confidence_threshold] for b in boxes
             ]
         finally:
             ended_ns = perf_counter_ns()
@@ -252,6 +262,11 @@ class Yolov8DetectionModel(_Base):
                     'tile_count': len(images),
                     'batch_size': batch_size,
                     'confidence_threshold': self.confidence_threshold,
+                    'compute_units_requested': (
+                        getattr(self, 'compute_units', None) or 'cpu_and_ne'
+                        if self._coreml
+                        else None
+                    ),
                     'compute_units_actual': getattr(self, '_compute_units_actual', None),
                 },
             )
