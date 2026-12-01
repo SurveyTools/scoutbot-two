@@ -149,6 +149,77 @@ class TestPerformInferenceConfKwarg:
         assert call_kwargs.get('imgsz') == 512
 
 
+def _mock_inference_instance(coreml, results_per_call=None):
+    """A Yolov8DetectionModel stand-in whose model.predict echoes one empty result per tile."""
+    import torch
+
+    from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+    instance = MagicMock(spec=Yolov8DetectionModel)
+    instance._coreml = coreml
+    instance._coreml_imgsz = 512
+    instance.batch_size = 128
+    instance.device = 'cpu'
+    instance.confidence_threshold = 0.45
+    instance.model = MagicMock()
+
+    def _predict(source, **kwargs):
+        fake_result = MagicMock()
+        fake_result.boxes.data = torch.zeros((0, 6))
+        n = len(source) if results_per_call is None else results_per_call
+        return [fake_result] * n
+
+    instance.model.predict.side_effect = _predict
+    return instance
+
+
+class TestPerformInferenceChannelOrder:
+    """Ultralytics treats numpy input as BGR; SAHI hands over RGB tiles."""
+
+    @pytest.mark.parametrize('coreml', [False, True])
+    def test_predict_receives_bgr_tiles(self, coreml):
+        import numpy as np
+
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        tile = np.zeros((512, 512, 3), dtype=np.uint8)
+        tile[..., 0], tile[..., 1], tile[..., 2] = 10, 20, 30  # R, G, B
+        instance = _mock_inference_instance(coreml)
+
+        Yolov8DetectionModel.perform_inference(instance, [tile])
+
+        sent = instance.model.predict.call_args.kwargs['source'][0]
+        assert tuple(sent[0, 0]) == (30, 20, 10)
+        assert tuple(tile[0, 0]) == (10, 20, 30), 'caller tile must not be mutated'
+
+
+class TestPerformInferenceDroppedTiles:
+    """Ultralytics' Core ML backend runs only im[0] of a list; that must raise, not drop."""
+
+    def test_fewer_results_than_tiles_raises(self):
+        import numpy as np
+
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        instance = _mock_inference_instance(coreml=True, results_per_call=1)
+        tiles = [np.zeros((512, 512, 3), dtype=np.uint8) for _ in range(3)]
+
+        with pytest.raises(RuntimeError, match=r'1 .*3|3 .*1'):
+            Yolov8DetectionModel.perform_inference(instance, tiles)
+
+    def test_matching_counts_do_not_raise(self):
+        import numpy as np
+
+        from scoutbot.tile_batched.main import Yolov8DetectionModel
+
+        instance = _mock_inference_instance(coreml=False)
+        tiles = [np.zeros((512, 512, 3), dtype=np.uint8) for _ in range(3)]
+
+        Yolov8DetectionModel.perform_inference(instance, tiles)
+
+        assert len(instance._original_predictions) == 3
+
+
 class TestCoremlInputSize:
     """Unit tests for _coreml_input_size() — no coremltools installation needed."""
 

@@ -118,6 +118,11 @@ class Yolov8DetectionModel(_Base):
         # external callers may pass a list for true batch inference.
         if isinstance(images, np.ndarray):
             images = [images]
+        # Ultralytics treats numpy input as BGR and flips it to RGB, while SAHI
+        # hands over RGB tiles (SAHI's own UltralyticsDetectionModel passes
+        # image[:, :, ::-1] for the same reason). A view, so the caller's tile
+        # is untouched and no copy is made here.
+        images = [image[:, :, ::-1] for image in images]
 
         batch_size = batch_size or self.batch_size
         all_preds = []
@@ -135,6 +140,15 @@ class Yolov8DetectionModel(_Base):
                     **predict_kwargs,
                 )
                 all_preds.extend(preds)
+
+            # Ultralytics' Core ML backend runs only im[0] of a static-shape
+            # model, so a multi-tile list silently comes back with one result.
+            # Losing tiles means losing animals; refuse rather than drop them.
+            if len(all_preds) != len(images):
+                raise RuntimeError(
+                    f'Inference returned {len(all_preds)} results for '
+                    f'{len(images)} tiles; tiles would be silently dropped'
+                )
 
             self._original_predictions = [
                 result.boxes.data[result.boxes.data[:, 4] >= self.confidence_threshold]
