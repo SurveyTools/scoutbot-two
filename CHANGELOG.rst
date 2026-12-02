@@ -11,8 +11,10 @@ Unreleased
   but Ultralytics reads numpy input as BGR, so every model saw red and blue swapped. Tiles are
   now passed in the order Ultralytics expects. On ``scout.example.jpg`` the ``v3`` detector finds
   8 detections at the default threshold instead of 3, and known elephants score ~0.84 instead of
-  0.69. ``v3-cls`` labels change too. Survey outputs produced by earlier releases used swapped
-  channels; re-run anything you need to compare. Re-freeze ``SCOUTBOT_TEST_CORPUS`` baselines:
+  0.69. ``v3-cls`` labels change too. The swap began with the 2026-05-08 refactor that moved
+  slicing to SAHI (whose loader gives RGB, where the earlier ``cv2.imread`` path gave BGR), so
+  outputs produced since then, including the 0.5.0 release, used swapped channels; re-run
+  anything you need to compare. Re-freeze ``SCOUTBOT_TEST_CORPUS`` baselines:
   ``tests/test_corpus_regression.py`` flags the drift by design.
 * ``DETECTOR_BATCH_SIZE`` now takes effect. SAHI sent one tile per model call, so the variable
   (default 128) never changed anything. Tiles are now batched; unset, the batch size is chosen

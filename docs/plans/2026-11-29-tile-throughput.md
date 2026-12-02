@@ -82,8 +82,10 @@ Benchmark scripts were throwaway scratch code and are not part of this plan.
   first. SAHI sends one tile today, but any caller passing a list hits it now.
 - **Channel order:** SAHI's own `UltralyticsDetectionModel.perform_inference` passes
   `image[:, :, ::-1]`, because Ultralytics treats numpy input as BGR and flips it to RGB.
-  Scoutbot's override (unchanged since the initial commit) passes SAHI's RGB tiles straight
-  through, so the model has always seen red and blue swapped. On `scout.example.jpg`,
+  Scoutbot's override passes SAHI's RGB tiles straight through, so the model sees red and blue
+  swapped. (Corrected 2026-12-01: not "always". The initial v3.0.0 read images with
+  `cv2.imread`, which gives BGR, so it was correct; the swap began with `8ec0075` on 2026-05-08,
+  when slicing moved to SAHI's PIL loader, and ships in 0.5.0.) On `scout.example.jpg`,
   channel-correct input gave **8 detections at ≥ 0.45 against 3 today**, with three new
   detections at 0.84. Every inference path goes through this method: `pipeline`, `batch`,
   `batch_resumable`, `_batch_mp`, `get_classes`, and both benchmarks.
