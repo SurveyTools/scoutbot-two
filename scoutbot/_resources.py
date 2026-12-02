@@ -279,6 +279,17 @@ def _cuda_free_bytes_in_child(device) -> int:
         return pool.apply(_cuda_mem_get_info, (device,))
 
 
+def _usable_cores() -> tuple[int, str]:
+    """CPUs this process may run on, honouring Slurm / taskset affinity, and the source."""
+    if hasattr(os, 'process_cpu_count'):  # Python 3.13+
+        return os.process_cpu_count() or 1, 'os.process_cpu_count'
+    # Before 3.13, os.cpu_count() reports the whole host even inside a Slurm
+    # allocation; the affinity set is what the job may use (Linux only).
+    if hasattr(os, 'sched_getaffinity'):
+        return len(os.sched_getaffinity(0)) or 1, 'os.sched_getaffinity'
+    return os.cpu_count() or 1, 'os.cpu_count'
+
+
 def probe(device) -> Resources:
     host = _available_memory()
     cgroup = cgroup_memory_headroom()  # None off Linux: no /proc/self/cgroup
@@ -287,11 +298,10 @@ def probe(device) -> Resources:
     else:
         memory, memory_source = host, 'psutil'
 
-    count = getattr(os, 'process_cpu_count', os.cpu_count)()
-    cores = count or 1
+    cores, cores_source = _usable_cores()
 
     gpu_free = None
-    sources = {'memory': memory_source, 'cores': 'os.process_cpu_count'}
+    sources = {'memory': memory_source, 'cores': cores_source}
     if str(device).startswith('cuda'):
         if _cuda_available():
             gpu_free = _cuda_free_bytes_in_child(device)

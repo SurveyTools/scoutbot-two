@@ -243,6 +243,26 @@ class TestProbe:
 
         assert probe('cpu').cores == 3
 
+    def test_cores_respect_affinity_before_python_3_13(self, monkeypatch):
+        # os.process_cpu_count is 3.13+; Slurm nodes often run 3.11/3.12, where
+        # os.cpu_count() would report the whole node.
+        import os
+
+        monkeypatch.delattr(os, 'process_cpu_count', raising=False)
+        monkeypatch.setattr(os, 'sched_getaffinity', lambda pid: {0, 1, 2}, raising=False)
+        monkeypatch.setattr(os, 'cpu_count', lambda: 64)
+
+        assert probe('cpu').cores == 3
+
+    def test_cores_fall_back_to_cpu_count_without_affinity(self, monkeypatch):
+        import os
+
+        monkeypatch.delattr(os, 'process_cpu_count', raising=False)
+        monkeypatch.delattr(os, 'sched_getaffinity', raising=False)  # macOS, Windows
+        monkeypatch.setattr(os, 'cpu_count', lambda: 12)
+
+        assert probe('cpu').cores == 12
+
     def test_cuda_free_memory_is_queried_out_of_process(self, monkeypatch):
         from scoutbot import _resources
 
