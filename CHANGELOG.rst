@@ -2,6 +2,61 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+**Breaking changes and compatibility**
+
+* **Detection output changes on every backend.** Tiles were passed to Ultralytics in RGB order,
+  but Ultralytics reads numpy input as BGR, so every model saw red and blue swapped. Tiles are
+  now passed in the order Ultralytics expects. On ``scout.example.jpg`` the ``v3`` detector finds
+  8 detections at the default threshold instead of 3, and known elephants score ~0.84 instead of
+  0.69. ``v3-cls`` labels change too. Survey outputs produced by earlier releases used swapped
+  channels; re-run anything you need to compare. Re-freeze ``SCOUTBOT_TEST_CORPUS`` baselines:
+  ``tests/test_corpus_regression.py`` flags the drift by design.
+* ``DETECTOR_BATCH_SIZE`` now takes effect. SAHI sent one tile per model call, so the variable
+  (default 128) never changed anything. Tiles are now batched; unset, the batch size is chosen
+  from the measured per-worker costs and the memory available (8 for MPS, 32 for Core ML on a
+  typical Mac). Set it to override; an invalid value (``0``, a word) now raises.
+* CUDA and plain CPU runs keep one tile per call until their costs are measured; set
+  ``DETECTOR_BATCH_SIZE`` to batch them now.
+* ``CONFIGS['v3-coreml' | 'v3-cls-coreml']['compute_units_requested']`` is now ``cpu_and_ne``,
+  which is what runs. It said ``all`` while Ultralytics pinned the Neural Engine.
+* ``psutil`` is now a direct dependency (it was already installed through Ultralytics).
+
+**New features**
+
+* ``scoutbot batch --processes N`` / ``batch(processes=N)`` spreads images across worker
+  processes, like ``batch-resumable``. Results come back in input order.
+* ``--processes auto`` (both commands; ``processes='auto'`` in the API) chooses the worker count
+  and batch size from the available memory (honouring container and Slurm cgroup limits), CPU
+  affinity, free CUDA memory and per-backend measured costs. Explicit values are used as given,
+  with a warning when they exceed the estimate. The run summary gains a ``resources`` block with
+  what was probed, what was chosen and why, and the change in swap use.
+* GPU out-of-memory (CUDA or MPS) halves the batch and retries instead of failing; the summary
+  counts the reductions per worker (``batch_size_reductions``).
+* Core ML models run through Scoutbot's own runner instead of Ultralytics' Core ML backend. It
+  batches tiles, checks the model's output contract, and honours compute units. Output is
+  unchanged (273 of 273 detections identical on 37 BB25 images).
+* ``--compute-units ane|gpu|all|cpu|mixed`` on ``pipeline``, ``batch`` and ``batch-resumable``
+  (``compute_units=`` in the API) for Core ML configs. ``mixed`` alternates workers between the
+  Neural Engine and the GPU and needs 2 or more processes; results can differ slightly between
+  runs (see the Performance page of the docs).
+* Throughput on an M5 Pro (60 MP BB25 images): Core ML from 0.35 img/s to 0.87 img/s with
+  ``--processes auto``, and 1.27 img/s with ``--compute-units mixed``; MPS from 0.16 to 0.32 img/s.
+
+**Fixes and internals**
+
+* Inference now raises when the model returns fewer results than tiles sent, instead of dropping
+  tiles silently (Ultralytics' Core ML backend ran only the first tile of a list).
+* ``--processes N`` with ``--device mps`` failed on every image: Metal cannot run in a forked
+  worker. Workers that use Metal (MPS, Core ML on the GPU) now start with ``spawn``; the summary's
+  ``start_method`` says which was used.
+* Sliced prediction no longer decodes each image twice (SAHI decoded the full image again for its
+  result object), cutting per-image CPU work from ~0.76 s to ~0.23 s.
+* ``benchmarks/benchmark_concurrency.py`` gains ``--config``, ``--batch-size``, ``--limit`` and
+  ``--compute-units``, reports per-worker memory, and uses the production start method.
+
 0.5.0 (2026-11-05)
 ------------------
 

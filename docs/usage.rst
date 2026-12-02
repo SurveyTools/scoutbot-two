@@ -48,6 +48,9 @@ Use ``--no-progress`` for quiet batch runs in scripts:
 
    uv run scoutbot batch --config v3-coreml --no-progress images/*.jpg
 
+``batch`` also accepts ``--processes`` and ``--compute-units``; see `Faster runs: workers, batch
+size and compute units`_. Its output is in input order whatever the number of workers.
+
 Resumable batch
 ---------------
 
@@ -86,17 +89,101 @@ registry name, MD5, framework, and the effective SAHI parameters used for that r
      }
    }
 
-Use ``--processes N`` to process images across multiple worker processes on a single machine
-(Linux/CUDA-first; ``N`` defaults to ``1``, the unchanged sequential path). The mode relies on the
-``forkserver`` start method. Platforms that do not provide it -- notably Windows, which offers only
-``spawn`` -- cannot run it, so there ``--processes N`` logs a warning and falls back to the
-sequential path instead of failing. A caller that always sets ``N`` (such as Habitat Hub) therefore
-still runs, single-process. Each worker loads its
-own copy of the model, so ``N`` copies must fit in available VRAM -- see
-:doc:`configuration` for sizing guidance. Because workers complete at different speeds, results
-are written to the JSONL file in **completion order**, not input order; resume matches on the
-``filepath`` field, so completion order does not affect correctness. Sort the output file by
-``filepath`` afterwards if a consumer needs input order.
+Faster runs: workers, batch size and compute units
+--------------------------------------------------
+
+Two settings decide speed, on both ``batch`` and ``batch-resumable``:
+
+* **Tiles per model call (batch size).** Each image is cut into overlapping 512 px tiles (425 for
+  a 60 MP survey frame), and tiles are sent to the model in batches. You normally don't set this:
+  it is chosen from the memory available and measured costs for each backend (8 for MPS, 32 for
+  Core ML on a typical Mac). ``DETECTOR_BATCH_SIZE`` overrides it (see :doc:`configuration`).
+  Batching never changes the detections.
+* **Worker processes (``--processes``).** ``--processes N`` processes N images at once, each
+  worker with its own copy of the model. ``--processes auto`` chooses N, and the batch size,
+  from the memory, GPU memory and CPU cores this run can use, stopping where more workers
+  stopped helping on that backend. The default is ``1``.
+
+.. code-block:: bash
+
+   uv run scoutbot batch-resumable --output survey.jsonl --config v3-coreml \
+     --processes auto images/*.jpg
+
+Recommended settings
+~~~~~~~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+
+   * - Hardware
+     - Use
+     - Measured
+   * - Apple Silicon
+     - ``--config v3-coreml --processes auto`` (or ``v3-cls-coreml``)
+     - 0.87 img/s on an M5 Pro, 2.5x the single-process run
+   * - Apple Silicon, fastest
+     - add ``--compute-units mixed`` (see below)
+     - 1.27 img/s on an M5 Pro
+   * - Apple Silicon without Core ML exports
+     - ``--config v3 --device mps --processes auto``
+     - 0.32 img/s on an M5 Pro; about four times slower than Core ML
+   * - NVIDIA GPU (CUDA)
+     - ``--processes N``; ``auto`` picks one worker until CUDA costs are measured
+     - ~2x at ``--processes 8`` on an RTX 5070 (before batching)
+
+See :doc:`performance` for the measurements.
+
+Small machines and HPC jobs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--processes auto`` sizes the run to what it can actually use: the available memory, the
+container or Slurm memory limit (cgroup), the CPUs it may run on, and free CUDA memory. It keeps
+20% spare. On an 8-16 GB laptop or a job with ``--mem=8G`` it picks fewer workers and smaller
+batches. If even one worker won't fit, it warns that the run is likely to swap, and continues.
+
+* On an 8 GB Mac, use a Core ML config: an MPS worker needs about 2.9 GB for a 60 MP image.
+* An explicit ``--processes N`` or ``DETECTOR_BATCH_SIZE`` is used exactly as given; the planner
+  only warns if the estimate says it won't fit.
+* If a GPU runs out of memory mid-run (another program, a display on a laptop GPU), the worker
+  halves its batch and retries instead of failing.
+* The run summary's ``resources`` block (``--summary-json``) records what was probed, what was
+  chosen and why, and the change in swap use. Growing swap means the run needed more memory than
+  estimated; set ``--processes`` lower.
+
+Core ML compute units
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Core ML configs run on the Neural Engine by default. ``--compute-units`` chooses where:
+``ane`` (Neural Engine, the default), ``gpu``, ``all``, ``cpu``, or, for ``batch`` and
+``batch-resumable``, ``mixed``. ``mixed`` alternates workers between the Neural Engine and the
+GPU, using both at once; it needs ``--processes 2`` or more (or ``auto``).
+
+.. code-block:: bash
+
+   uv run scoutbot batch-resumable --output survey.jsonl --config v3-coreml \
+     --processes auto --compute-units mixed images/*.jpg
+
+.. warning::
+
+   ``mixed`` runs are not exactly repeatable. Which worker an image lands on varies between
+   runs, and the Neural Engine and GPU round differently. A detection close to the confidence
+   threshold can appear in one run and not another, and a box can change size when a borderline
+   neighbouring box is merged in. On 37 survey images, 269 of 273 detections matched a Neural
+   Engine-only run. Use the default when runs must be repeatable.
+
+``--compute-units`` is refused for ``.pt`` configs, and ``mixed`` is refused with
+``--processes 1`` or when ``auto`` can only fit one worker.
+
+How multiprocess runs behave
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Multiprocess mode runs on Linux and macOS. On platforms without the ``forkserver`` start method
+-- notably Windows -- ``--processes`` logs a warning and falls back to the sequential path
+instead of failing, so a caller that always sets it (such as Habitat Hub) still runs.
+
+``batch-resumable`` writes results to the JSONL file in **completion order**, not input order;
+resume matches on the ``filepath`` field, so completion order does not affect correctness. Sort
+the output file by ``filepath`` afterwards if a consumer needs input order.
 
 If a worker process is lost or stops responding, the run aborts (fail-fast) rather than silently
 dropping results. Everything already written to the JSONL file stays valid and durable, so
@@ -109,8 +196,8 @@ images:
      --processes 8 images/*.jpg
 
 Pass ``--summary-json PATH`` to also write a machine-readable run summary (throughput, per-worker
-image counts, and phase timing totals) alongside the JSONL output. This is written for both the
-sequential and multiprocess paths:
+image counts, phase timing totals, and the ``resources`` block) alongside the JSONL output. This is
+written for both the sequential and multiprocess paths:
 
 .. code-block:: bash
 
@@ -184,8 +271,8 @@ Python API
        backend_device='mps',
    )
 
-   # Multiprocess resumable batch (Linux/CUDA-first): each of the N worker
-   # processes loads its own model copy; results land in completion order.
+   # Multiprocess resumable batch: each worker process loads its own model
+   # copy; results land in completion order.
    summary = scoutbot.batch_resumable(
        filepaths=filepaths,
        output_path='survey.jsonl',
@@ -193,6 +280,14 @@ Python API
        backend_device='cuda:0',
        processes=8,
        summary_json='survey-summary.json',
+   )
+
+   # Size workers and batch to this machine; Neural Engine + GPU on a Mac
+   wic_list, detects_list = scoutbot.batch(
+       filepaths,
+       config='v3-coreml',
+       processes='auto',
+       compute_units='mixed',
    )
 
    # Download a model and list supported classes

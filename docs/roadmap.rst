@@ -65,8 +65,9 @@ Current priorities
    * **Internal priority 5:** correlate macOS Core ML runs with external ANE / Instruments
      observations because ``compute_units_actual`` is still unavailable from the runtime.
    * **Internal priority 6:** spec a second performance phase for queue/backpressure behavior,
-     worker lifecycle and retry policy, process-count autotuning, SAHI/NMS bottlenecks, and
-     possible within-image tiling concurrency.
+     worker lifecycle and retry policy, and SAHI/NMS bottlenecks. Within-image batching and
+     process-count planning (``--processes auto``) have landed for Apple Silicon; see `Tile
+     throughput follow-ups`_.
 
 7. **Long-term model ecosystem**
 
@@ -221,23 +222,24 @@ compatibility and performance spike before making support claims.
 macOS parallel execution
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Status:** planned
+**Status:** done (measured on one machine)
 
-**Overall priority:** medium-low until Linux/CUDA measurements are complete. macOS parallelism
-is worth testing, but it should not be bundled into the first production multiprocess mode.
+**Reference:** ``docs/plans/2026-11-29-tile-throughput.md``
 
-The macOS path should be a dedicated ``spawn``-based spike covering:
+Multiprocess mode runs on macOS for MPS and Core ML. ``forkserver`` works for Core ML on the
+Neural Engine (no failures in any run during this work). Workers that use Metal -- MPS, and
+Core ML on the GPU -- fail in forked processes, so they start with ``spawn`` instead; the extra
+start-up is a few seconds per worker. Measured on an M5 Pro over 60 MP survey frames: Core ML
+0.87 img/s with ``--processes auto`` and 1.27 img/s with ``--compute-units mixed``, against
+0.35 img/s single-process before these changes; MPS 0.32 img/s. Worker counts beyond 3 (Neural
+Engine), 4 (mixed) and 2 (MPS) stopped helping. See :doc:`performance`.
 
-* ``pt-mps`` and ``coreml`` backends
-* ``processes=2/4/8`` on representative M-series machines, including low-memory and high-memory
-  cases where available
-* sparse and dense survey images
-* startup/warmup cost separated from steady-state throughput
-* Core ML / ANE, MPS, and memory-pressure behavior under multiple worker processes
+Remaining macOS work:
 
-Only productize macOS ``processes=N`` if the spike shows stable speedup, clean resume behavior,
-and understandable resource limits. Until then, document multiprocess batch mode as
-Linux/CUDA-first with macOS parallel execution planned as a separate validation track.
+* verify the planner's choices on real 8 GB and 16 GB Macs (computed, not run; macOS cannot cap a
+  process group's memory, so this needs the hardware)
+* repeat the measurements on another M-series generation before quoting them as general
+* sparse versus dense survey images
 
 Dependency and maintenance policy
 ---------------------------------
@@ -464,8 +466,35 @@ Internal priorities:
 3. document practical defaults for ``processes=N`` by GPU memory and model-copy cost
 4. retain observability for worker balance, ``sahi+post``, inference duty, errors, and skipped
    resume records
-5. defer within-image / per-tile concurrency to a separate experiment after cross-image mode is
-   stable
+5. within-image batching -- done for every backend, but measured only on Apple Silicon; CUDA
+   needs the measurements below (see `Tile throughput follow-ups`_)
+
+Tile throughput follow-ups
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**Status:** planned
+
+**Reference:** ``docs/plans/2026-11-29-tile-throughput.md`` (Out of scope)
+
+Batched tile inference, ``--processes auto`` and Core ML compute-unit control landed in December
+2026. Follow-ups, roughly in priority order:
+
+* **CUDA measurements (high).** ``scoutbot/_resources.py`` has no CUDA costs yet, so CUDA keeps
+  one tile per call and ``--processes auto`` picks one worker. Run
+  ``benchmarks/benchmark_concurrency.py`` on the RTX 5070 at batch sizes 1-128 and 2/4/8
+  processes, on BB25 and Matetsi images, add a ``cuda`` cost entry, and re-check the CUDA rows of
+  the parity test. Then record whether the best ``--processes`` value moved: batching shrinks the
+  GPU share, so the ~45% CPU share is likely to dominate.
+* **JPEG decode prefetch** -- the most likely next CUDA lever once batching lands there; decode is
+  ~0.19 s per 60 MP image.
+* **Plain CPU costs** for CPU-only HPC nodes, measured the same way.
+* **Finer batch-size adaptation** than halving after GPU out-of-memory: smaller steps, sizing from
+  the free memory at the failure, or stepping back up after a quiet period. Choose from the
+  ``batch_size_reduced`` events in real run summaries.
+* **Making** ``--processes auto`` **the default**, once it has run on small machines.
+* FP16 on CUDA, TensorRT export, a multi-GPU ``--devices`` option (per-worker overrides already
+  support it), and re-exporting the Core ML model with a dynamic batch -- each needs its own
+  measurement and parity check.
 
 Model registry / model integration
 ----------------------------------

@@ -82,6 +82,31 @@ Use the docs extra when building Sphinx documentation:
    uv sync --extra docs
    uv run sphinx-build -M html docs docs/build
 
+Memory
+------
+
+Each worker process holds its own model and works on one image at a time. Measured per worker
+for a 60 MP survey frame (smaller images need less; roughly 12-15 MB less per megapixel):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Backend
+     - Per worker
+     - Notes
+   * - Core ML (``v3-coreml``), batch 32
+     - ~1.5 GB
+     - Runs comfortably on an 8 GB Mac with 2 workers
+   * - MPS (``v3 --device mps``), batch 8
+     - ~2.9 GB (RAM and GPU share it)
+     - Prefer Core ML on an 8 GB Mac
+   * - CUDA (``v3``)
+     - ~1-2 GB of GPU memory per worker
+     - Measured before batched tiles; batched costs are not measured yet
+
+You don't need to size this by hand: ``--processes auto`` reads the memory, container or Slurm
+limit, CPUs and GPU memory available and plans to fit (see :doc:`configuration`).
+
 Apple Silicon Core ML
 ---------------------
 
@@ -102,6 +127,9 @@ Then use a Core ML config:
 
    uv run scoutbot pipeline image.jpg --config v3-coreml
    uv run scoutbot batch *.jpg --config v3-coreml --no-progress
+
+For surveys, add ``--processes auto`` (and optionally ``--compute-units mixed``) to use the
+Neural Engine and GPU fully; see :doc:`usage`.
 
 The ``.mlpackage`` bundle is exported on first use from the source ``.pt`` model and cached at
 ``~/.osw/models/``. Export can also be triggered explicitly:
@@ -168,7 +196,9 @@ PowerShell does not expand glob patterns for external commands, so pass files wi
    $imgs = (Get-ChildItem "C:\path\to\images" -Filter "*.JPG").FullName
    uv run scoutbot batch @imgs --output results.json
 
-If you have a GPU and encounter out-of-memory errors, reduce the tile batch size:
+CUDA sends one tile per model call until its batching costs are measured. To batch tiles now, set
+``DETECTOR_BATCH_SIZE``; if the GPU runs out of memory, Scoutbot halves the batch and retries, and
+a lower starting value avoids the retries:
 
 .. code-block:: powershell
 
