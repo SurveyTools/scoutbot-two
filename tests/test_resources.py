@@ -351,3 +351,16 @@ def test_mixed_auto_on_a_large_mac_runs_two_of_each():
         requested_batch_size=None,
     )
     assert (chosen.processes, chosen.batch_size) == (4, 32)
+
+
+def test_mps_on_a_16_gb_mac_batches_rather_than_falling_to_one_tile():
+    # The planner only chooses MPS batch 1 or 8, so its per-tile cost must be
+    # right at 8 (measured ~13 MB/tile), not the 64-128 slope.
+    chosen = plan(
+        _res(8, cores=10),
+        backend='mps',
+        image_megapixels=60.2,
+        requested_processes='auto',
+        requested_batch_size=None,
+    )
+    assert (chosen.processes, chosen.batch_size) == (2, 8)

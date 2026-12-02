@@ -472,7 +472,7 @@ def batch(
             the Neural Engine and the GPU and needs at least 2 processes.
             Mixed runs are not bit-for-bit repeatable: which worker an image
             lands on varies, and near-threshold detections can differ by
-            fp16 jitter (|delta conf| <= ~0.01). Raises ``ValueError`` for a
+            fp16 jitter (confidence within ~0.01). Raises ``ValueError`` for a
             ``.pt`` model.
 
     Returns:
@@ -712,7 +712,7 @@ def batch_resumable(
             the Neural Engine and the GPU and needs at least 2 processes.
             Mixed runs are not bit-for-bit repeatable: which worker an image
             lands on varies, and near-threshold detections can differ by
-            fp16 jitter (|delta conf| <= ~0.01). Raises ``ValueError`` for a
+            fp16 jitter (confidence within ~0.01). Raises ``ValueError`` for a
             ``.pt`` model.
 
     Returns:

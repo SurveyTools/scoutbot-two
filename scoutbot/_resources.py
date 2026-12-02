@@ -64,15 +64,17 @@ _APPLE_MEASURED = (
 )
 COSTS: dict[str, WorkerCost] = {
     # MPS memory is unified, so a worker costs its RSS (650 MB) plus the MPS
-    # driver's allocation (1.2 GB) plus ~120 MB per-image overhead. GPU memory
-    # grew ~70 MB per tile up to batch 16 and ~100-110 MB per tile at 64-128;
-    # the steeper slope is used so explicit large batches warn honestly.
+    # driver's allocation (1.2 GB) plus ~120 MB per-image overhead. Per tile:
+    # ~13 MB up to batch 8 (2.83 -> 2.92 GB per worker), but ~70 MB at 16 and
+    # ~100-110 MB at 64-128. The planner only chooses 1 or 8, so the batch-8
+    # figure is used; an explicit larger batch is under-estimated, and GPU
+    # out-of-memory then halves it at run time.
     # Batch 8 gave nearly all the speed-up (6.14 -> 4.30 s/img at 60 MP); 16 was
     # no faster, and 32+ was slower at 24 MP (1.87 -> 2.76 s/img).
     'mps': WorkerCost(
         fixed_bytes=1970 * _MB,
         per_mp_bytes=15 * _MB,
-        per_tile_bytes=113 * _MB,
+        per_tile_bytes=15 * _MB,
         gpu_fixed_bytes=None,
         gpu_per_tile_bytes=None,
         good_batch_sizes=(1, 8),
