@@ -739,6 +739,10 @@ def batch_resumable(
 
     if not remaining:
         log.info('All files already processed')
+        # 'auto' is resolved by resource planning, which is skipped when there is
+        # nothing to run; no workers start, so record the run as sequential.
+        if processes == 'auto':
+            processes = 1
         result = {
             'processed': 0,
             'skipped': len(filepaths),

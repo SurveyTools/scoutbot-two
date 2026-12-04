@@ -1371,6 +1371,33 @@ class TestResourcePlanning:
         with pytest.raises(ValueError, match='processes'):
             scoutbot.batch(['a.jpg'], config='v3', show_progress=False, processes=bad)
 
+    @pytest.mark.parametrize('done', [True, False], ids=['all_done', 'empty_input'])
+    def test_batch_resumable_auto_with_no_work_writes_summary(self, tmp_path, done):
+        # Nothing to run, so 'auto' is never planned; the summary must still be
+        # numeric rather than crash on the literal string.
+        import scoutbot
+
+        out, sj = tmp_path / 'out.jsonl', tmp_path / 'summary.json'
+        filepaths = ['a.jpg'] if done else []
+        if done:
+            out.write_text(_json.dumps({'filepath': 'a.jpg', 'wic': 0.5}) + '\n')
+
+        result = scoutbot.batch_resumable(
+            filepaths,
+            output_path=str(out),
+            config='v3',
+            processes='auto',
+            summary_json=str(sj),
+            show_progress=False,
+        )
+
+        assert result['processed'] == 0
+        assert result['skipped'] == len(filepaths)
+        summary = _json.loads(sj.read_text())
+        assert summary['processes'] == 1
+        assert summary['mode'] == 'sequential'
+        assert summary['inference_duty_per_worker'] == 0.0
+
 
 def test_sequential_summary_counts_batch_size_reductions(tmp_path, monkeypatch):
     import os

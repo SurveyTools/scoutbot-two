@@ -150,7 +150,9 @@ run can use and plans from costs measured per backend (``scoutbot/_resources.py`
 * **Cores**: the CPUs this process may run on (``os.process_cpu_count()``), which respects
   Slurm and ``taskset`` CPU affinity.
 * **GPU memory** (CUDA): free memory on the device, queried in a short-lived child process so the
-  parent never holds a CUDA context.
+  parent never holds a CUDA context. That child needs the ``forkserver`` start method, so on
+  platforms without it (Windows) free GPU memory is not probed and the plan has no GPU budget;
+  ``sources`` records ``unavailable (no forkserver)``.
 
 The planner keeps 20% of memory and GPU memory spare. Under ``auto`` it aims for
 ``min(cores - 1, the backend's measured worker cap)`` workers, gives each the largest batch size

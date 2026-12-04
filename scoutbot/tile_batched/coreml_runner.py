@@ -103,8 +103,12 @@ class CoreMLTileRunner:
         import torch
         from PIL import Image
         from ultralytics.data.augment import LetterBox
-        from ultralytics.utils.nms import non_max_suppression
         from ultralytics.utils.ops import scale_boxes
+
+        try:
+            from ultralytics.utils.nms import non_max_suppression
+        except ImportError:  # Ultralytics before utils.nms (early 8.3.x)
+            from ultralytics.utils.ops import non_max_suppression
 
         if not tiles:
             return []

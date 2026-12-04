@@ -297,6 +297,28 @@ class TestProbe:
         assert found.sources['gpu'] == 'unavailable'
         assert 'CUDA' in caplog.text
 
+    def test_cuda_without_forkserver_skips_the_child(self, monkeypatch, caplog):
+        # Windows has no forkserver; the probe must not stop a sequential CUDA
+        # run that would otherwise work.
+        import multiprocessing
+
+        from scoutbot import _resources
+
+        monkeypatch.setattr(_resources, '_cuda_available', lambda: True)
+        monkeypatch.setattr(multiprocessing, 'get_all_start_methods', lambda: ['spawn'])
+        monkeypatch.setattr(
+            multiprocessing,
+            'get_context',
+            lambda method=None: pytest.fail(f'must not request a {method} context'),
+        )
+
+        with caplog.at_level('WARNING'):
+            found = probe('cuda:0')
+
+        assert found.gpu_free_bytes is None
+        assert found.sources['gpu'] == 'unavailable (no forkserver)'
+        assert 'forkserver' in caplog.text
+
 
 @pytest.mark.parametrize(
     'model_path,device,expected',

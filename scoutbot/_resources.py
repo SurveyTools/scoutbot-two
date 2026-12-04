@@ -268,6 +268,12 @@ def _cuda_available() -> bool:
     return torch.cuda.is_available()  # counts devices; creates no CUDA context
 
 
+def _has_forkserver() -> bool:
+    import multiprocessing
+
+    return 'forkserver' in multiprocessing.get_all_start_methods()
+
+
 def _cuda_free_bytes_in_child(device) -> int:
     # Asking in a short-lived child keeps the parent free of a CUDA context,
     # which would otherwise hold GPU memory for the whole run. forkserver, the
@@ -303,7 +309,16 @@ def probe(device) -> Resources:
     gpu_free = None
     sources = {'memory': memory_source, 'cores': cores_source}
     if str(device).startswith('cuda'):
-        if _cuda_available():
+        if _cuda_available() and not _has_forkserver():
+            # Windows: the probe child needs forkserver. Planning runs even for
+            # --processes 1, so plan without a GPU budget instead of failing a
+            # sequential run that works.
+            log.warning(
+                f'{device}: no forkserver start method on this platform, so free '
+                'GPU memory is not probed; planning without a GPU budget'
+            )
+            sources['gpu'] = 'unavailable (no forkserver)'
+        elif _cuda_available():
             gpu_free = _cuda_free_bytes_in_child(device)
             sources['gpu'] = 'torch.cuda.mem_get_info'
         else:

@@ -76,11 +76,20 @@ def sliced_predict(
         # Views into the decoded image: a chunk's tiles are copied only by the
         # model's own preprocessing, so extra memory scales with batch_size.
         tiles = [image_arr[y1:y2, x1:x2] for x1, y1, x2, y2 in chunk]
-        detection_model.perform_inference(tiles)
-        detection_model.convert_original_predictions(
-            shift_amount=[[x1, y1] for x1, y1, _, _ in chunk],
-            full_shape=[full_shape] * len(chunk),
-        )
+        if batch_size == 1:
+            # SAHI's own call shape (one array, one shift), so detectors that
+            # never batch, such as SAHI's UltralyticsDetectionModel, still work.
+            x1, y1, _, _ = chunk[0]
+            detection_model.perform_inference(tiles[0])
+            detection_model.convert_original_predictions(
+                shift_amount=[x1, y1], full_shape=full_shape
+            )
+        else:
+            detection_model.perform_inference(tiles)
+            detection_model.convert_original_predictions(
+                shift_amount=[[x1, y1] for x1, y1, _, _ in chunk],
+                full_shape=[full_shape] * len(chunk),
+            )
         for tile_predictions in detection_model.object_prediction_list_per_image:
             for object_prediction in tile_predictions:
                 if object_prediction:

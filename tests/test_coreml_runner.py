@@ -158,6 +158,24 @@ class TestPredict:
         assert float(pred[0, 4]) == pytest.approx(0.9)
         assert int(pred[0, 5]) == 1
 
+    def test_nms_falls_back_to_ops_on_older_ultralytics(self, monkeypatch):
+        # ultralytics.utils.nms appeared during 8.3.x; pyproject allows >=8.3,
+        # where non_max_suppression lives in ultralytics.utils.ops.
+        from ultralytics.utils import nms
+
+        monkeypatch.setitem(sys.modules, 'ultralytics.utils.nms', None)
+        monkeypatch.setattr(
+            'ultralytics.utils.ops.non_max_suppression',
+            nms.non_max_suppression,
+            raising=False,
+        )
+        fake = FakeCoreML(_spec(), lambda image: _raw([(32, 32, 16, 8, 1, 0.9)]))
+        runner = _runner(fake, conf=0.45)
+
+        (pred,) = runner.predict(_tiles(1))
+
+        assert pred.shape == (1, 6)
+
     def test_confidence_filter(self):
         fake = FakeCoreML(
             _spec(),

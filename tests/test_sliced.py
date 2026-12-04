@@ -209,6 +209,45 @@ def test_coreml_model_is_batched_like_any_other(tmp_path):
     assert [len(c) for c in model.calls] == [len(get_slice_bboxes(700, 1100, **SLICE))]
 
 
+@pytest.fixture
+def sahi_ultralytics_model():
+    # SAHI's own detector, as a caller might pass to pipeline(); its
+    # perform_inference takes one array, never a list. Random weights from the
+    # architecture YAML: offline, and enough to exercise the call contract.
+    from sahi.models.ultralytics import UltralyticsDetectionModel
+    from ultralytics import YOLO
+
+    return UltralyticsDetectionModel(
+        model=YOLO('yolov8n.yaml'), confidence_threshold=0.45, device='cpu'
+    )
+
+
+def test_sahi_ultralytics_model_one_tile_per_call(tmp_path, sahi_ultralytics_model):
+    path = tmp_path / 'img.png'
+    Image.fromarray(_blob_image(1100, 700, 10)).save(path)
+    common = dict(perform_standard_pred=False, postprocess_class_agnostic=True, **SLICE)
+
+    expected = get_sliced_prediction(
+        image=str(path), detection_model=sahi_ultralytics_model, verbose=0, **common
+    )
+    got = sliced_predict(str(path), sahi_ultralytics_model, batch_size=1, **common)
+
+    assert _key(got.object_prediction_list) == _key(expected.object_prediction_list)
+
+
+def test_pipeline_accepts_a_sahi_ultralytics_model(tmp_path, sahi_ultralytics_model):
+    import scoutbot
+
+    path = tmp_path / 'img.png'
+    Image.fromarray(_blob_image(1100, 700, 10)).save(path)
+
+    wic, detections = scoutbot.pipeline(
+        str(path), batched_detection_model=sahi_ultralytics_model
+    )
+
+    assert isinstance(detections, list)
+
+
 def test_image_is_decoded_once(tmp_path):
     path = tmp_path / 'img.png'
     Image.fromarray(_blob_image(1100, 700, 10)).save(path)
