@@ -274,6 +274,8 @@ class TestProbe:
         )
 
         monkeypatch.setattr(_resources, '_cuda_available', lambda: True)
+        # The child needs forkserver; pin it so this runs on Windows CI too.
+        monkeypatch.setattr(_resources, '_has_forkserver', lambda: True)
 
         found = probe('cuda:0')
 
