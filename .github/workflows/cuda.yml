@@ -60,6 +60,16 @@ jobs:
           uv run scoutbot batch-resumable examples/*.jpg \
             -o mp.jsonl --processes 2 --summary-json mp-summary.json
 
+      - name: Multiprocess batch (non-resumable) on GPU
+        run: |
+          uv run scoutbot batch examples/*.jpg --processes 2 --output batch-mp.json
+          uv run python - <<'PY'
+          import glob, json
+          data = json.load(open('batch-mp.json'))
+          assert sorted(data) == sorted(glob.glob('examples/*.jpg')), sorted(data)
+          print(f'batch --processes 2: {len(data)} images')
+          PY
+
       - name: Concurrency benchmark (informational)
         run: |
           uv run python benchmarks/benchmark_concurrency.py \

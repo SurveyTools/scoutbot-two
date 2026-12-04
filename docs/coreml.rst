@@ -69,22 +69,58 @@ the cache, the bundle lands exactly where ``fetch()`` expects it.
 How it runs in the pipeline
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The Core ML path reuses the existing SAHI tiling machinery. ``scoutbot.pipeline()`` calls SAHI's
-``get_sliced_prediction``, which feeds **one 512×512 tile at a time** to
-``tile_batched.Yolov8DetectionModel`` (a subclass of SAHI's ``UltralyticsDetectionModel``).
-That subclass is Core ML-aware, with all special handling contained in it — no call-site changes:
+``scoutbot.pipeline()`` slices each image into 512×512 tiles with SAHI's own slicing code and
+sends them to ``tile_batched.Yolov8DetectionModel`` in batches (32 by default on a typical Mac;
+see :doc:`configuration`). For a ``.mlpackage`` model, that class hands the tiles to
+``CoreMLTileRunner`` (``scoutbot/tile_batched/coreml_runner.py``), Scoutbot's own Core ML runner.
+It replaced Ultralytics' Core ML backend, which pinned the Neural Engine, ran only the first tile
+of a batch, and added ~45% overhead per tile.
 
-1. **Load with** ``task='detect'``. ``YOLO('…-cls.kaza.mlpackage')`` with no task guesses
-   ``classify`` from the filename and returns ``boxes=None``; both checkpoints are detectors.
-2. **Skip** ``model.to(device)``. Ultralytics dispatches Core ML through its own runtime, so a
-   torch device — in particular the ``cuda:0`` default — is meaningless here and predict is run
-   with ``device='cpu'``.
-3. **Pass the fixed** ``imgsz``. The model's input size is read from the ``.mlpackage`` at load
-   time and passed to ``predict``; otherwise Ultralytics defaults to ``imgsz=640`` and Core ML
-   rejects the mismatch (*"Image size 640 x 640 not in allowed set of image sizes"*).
+The runner:
 
-Everything downstream (``result.boxes.data``, SAHI's class-agnostic NMS, the
-``{l, c, x, y, w, h}`` pixel-dict output) is identical to the ``.pt`` path.
+1. **Loads** the bundle with ``coremltools.models.MLModel`` and the requested compute units.
+2. **Letterboxes** each tile exactly as Ultralytics' predictor does (a no-op for full-size
+   tiles) and passes it as an RGB image. The model's input colour space is RGB and SAHI's tiles
+   are RGB, so this path needs no channel flip (the ``.pt`` path flips to the BGR Ultralytics
+   expects).
+3. **Predicts the whole batch** with coremltools' batch API, which was faster than a loop of
+   single calls (Neural Engine 358 vs 320 tiles/s, GPU 362 vs 208).
+4. **Decodes** with Ultralytics' own ``non_max_suppression`` and ``scale_boxes``, with the
+   arguments its ``predict()`` uses, so the output matches the old path: on 37 survey images,
+   273 of 273 detections were identical.
+
+The ``--device`` option does not apply to Core ML; events report the device as ``coreml``.
+
+Model contract
+^^^^^^^^^^^^^^
+
+The runner reads the model's input name and size, output name, class names and NMS flag from the
+bundle, and raises rather than decoding an unexpected layout. It requires:
+
+* exactly one output: the raw ``[1, 4 + classes, anchors]`` box tensor
+* ``nms: False`` in the metadata ``args``: a bundle with NMS built in already emits final boxes
+* as many ``names`` in the metadata as classes in the output
+
+The one-class ``v3-coreml`` bundle lists 45 names; the runner takes the class count from the
+output shape, so this works as long as the two agree.
+
+Compute units
+^^^^^^^^^^^^^
+
+Choose the hardware with ``--compute-units`` (``compute_units=`` in the API): ``ane`` (Neural
+Engine, the default, ``cpu_and_ne``), ``gpu`` (``cpu_and_gpu``), ``all``, ``cpu``
+(``cpu_only``), or ``mixed`` for multiprocess runs, which alternates workers between the Neural
+Engine and the GPU. On an M5 Pro, the Neural Engine and the GPU each run this model at about the
+same speed, and mixed workers use both at once (1.27 img/s against 0.87 for the Neural Engine
+alone; see :doc:`performance`).
+
+* GPU compute units load and run reliably in fresh processes. Workers that use the GPU (``gpu``,
+  ``all``, ``mixed``) therefore start with ``spawn``: in forked processes Metal intermittently
+  fails with *"Unable to reach MTLCompilerService"* and the worker aborts.
+* A GPU crash on other macOS hosts (an MPSGraph assertion, which is why Ultralytics pinned the
+  Neural Engine) aborts the process and can't be caught. In multiprocess mode the run stops
+  fail-fast and resumes on re-run; GPU units stay opt-in for that reason.
+* ``mixed`` runs are not exactly repeatable; see :doc:`usage`.
 
 Runtime observability
 ~~~~~~~~~~~~~~~~~~~~~
@@ -103,9 +139,11 @@ Compute-unit metadata
 Each inference event can carry two compute-unit fields:
 
 ``compute_units_requested``
-   The compute-unit hint passed to the Core ML runtime at model load time (e.g.
-   ``cpu_and_ne``, ``all``). This is set by the Scoutbot runtime and reflects what was asked
-   for; it is always known for Core ML variants and ``None`` for plain PyTorch variants.
+   The compute units the runner loaded the model with (e.g. ``cpu_and_ne``, ``cpu_and_gpu``).
+   It is now accurate: before Scoutbot's own runner, configs said ``all`` while Ultralytics
+   loaded ``cpu_and_ne`` regardless. It is always known for Core ML variants and ``None`` for
+   plain PyTorch variants. In mixed runs, each worker's units are also listed in the run
+   summary's ``per_worker_overrides``.
 
 ``compute_units_actual``
    The physical hardware that executed inference, as reported by the Core ML runtime.
@@ -118,9 +156,9 @@ Each inference event can carry two compute-unit fields:
    To confirm ANE engagement in practice, watch Activity Monitor's Neural Engine column
    while the benchmark runs: non-zero Neural Engine % indicates ANE utilisation.
 
-The distinction matters when diagnosing performance: ``requested=all actual=null`` is the
-expected output on current Apple Silicon — it means Core ML selected the best available
-hardware but the runtime did not report which unit won.
+The distinction matters when diagnosing performance: ``requested=cpu_and_ne actual=null`` is the
+expected output on current Apple Silicon — Core ML was asked for the Neural Engine (with the CPU
+for unsupported layers), but the runtime does not report which unit ran each layer.
 
 The benchmark aggregates these fields across all timed inference events. If every event
 reports the same value the summary collapses to a single scalar; if values differ across
@@ -137,10 +175,10 @@ Performance and benchmarks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Core ML benchmark numbers, interpretation caveats, and planned diagnostics live in
-:doc:`performance`. The short version: the benchmark now reports phase-level timings and an
-optional JSON summary, which makes the M1 / M4 comparison more useful than the old single wall-
-clock number. The benchmark still measures the full serial SAHI/Ultralytics/Core ML tile path
-rather than raw Apple Silicon capacity.
+:doc:`performance`. The short version: with batched tiles, the runner and ``--processes auto``,
+Core ML on an M5 Pro runs at 0.87 img/s on 60 MP survey frames (1.27 with ``mixed``), close to
+the Neural Engine's raw capacity. The older M1 / M4 figures there were taken through the
+Ultralytics path, before these changes.
 
 Parity and caveats
 ~~~~~~~~~~~~~~~~~~~

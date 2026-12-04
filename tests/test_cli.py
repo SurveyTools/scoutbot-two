@@ -624,6 +624,45 @@ def test_batch_resumable_cli_passes_processes_and_summary_json(tmp_path):
     assert kwargs['summary_json'] == str(sj)
 
 
+def test_batch_cli_passes_processes(tmp_path):
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch', return_value=([0.5], [[]])) as mock_b:
+        result = CliRunner().invoke(cli_batch, ['a.jpg', '--processes', '4'])
+    assert result.exit_code == 0, result.output
+    assert mock_b.call_args.kwargs['processes'] == 4
+
+
+def test_batch_cli_rejects_zero_processes():
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch') as mock_b:
+        result = CliRunner().invoke(cli_batch, ['a.jpg', '--processes', '0'])
+    assert result.exit_code != 0
+    assert not mock_b.called
+
+
+@pytest.mark.parametrize('command', ['batch', 'batch-resumable'])
+def test_processes_help_names_macos(command):
+    from scoutbot.scoutbot import cli
+
+    result = CliRunner().invoke(cli, [command, '--help'])
+    assert 'Linux/CUDA)' not in result.output
+    assert 'macOS' in result.output
+
+
+def test_effective_processes_warning_names_forkserver_platforms(monkeypatch, caplog):
+    import multiprocessing
+
+    from scoutbot import _batch_mp
+
+    monkeypatch.setattr(multiprocessing, 'get_all_start_methods', lambda: ['spawn'])
+    with caplog.at_level('WARNING'):
+        assert _batch_mp._effective_processes(4) == 1
+    assert 'Linux/CUDA-first' not in caplog.text
+    assert 'Linux, macOS' in caplog.text
+
+
 def test_batch_resumable_cli_rejects_zero_processes(tmp_path):
     from scoutbot.scoutbot import batch_resumable as cli_batch_resumable
 
@@ -674,3 +713,114 @@ def test_cli_reports_incompatible_registry_cleanly(args, tmp_path, monkeypatch):
     # Handled as a clean Click error, not leaked as an unhandled RegistrySchemaError traceback:
     assert not isinstance(result.exception, RegistrySchemaError)
     assert 'OSW_REGISTRY_PATH' in result.output
+
+
+@pytest.mark.parametrize('command', ['batch', 'batch_resumable'])
+def test_cli_processes_auto_forwarded(command, tmp_path):
+    import scoutbot.scoutbot as cli_mod
+
+    target = 'scoutbot.batch' if command == 'batch' else 'scoutbot.batch_resumable'
+    returned = (
+        ([0.5], [[]])
+        if command == 'batch'
+        else {'processed': 1, 'skipped': 0, 'errors': 0, 'total': 1}
+    )
+    args = ['a.jpg', '--processes', 'auto']
+    if command == 'batch_resumable':
+        args += ['-o', str(tmp_path / 'o.jsonl')]
+    with patch(target, return_value=returned) as mocked:
+        result = CliRunner().invoke(getattr(cli_mod, command), args)
+    assert result.exit_code == 0, result.output
+    assert mocked.call_args.kwargs['processes'] == 'auto'
+
+
+@pytest.mark.parametrize('value', ['0', 'many', '-2'])
+def test_cli_processes_rejects_bad_values(value):
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch') as mocked:
+        result = CliRunner().invoke(cli_batch, ['a.jpg', '--processes', value])
+    assert result.exit_code != 0
+    assert not mocked.called
+
+
+@pytest.mark.parametrize(
+    'flag,expected',
+    [('ane', 'cpu_and_ne'), ('gpu', 'cpu_and_gpu'), ('all', 'all'), ('cpu', 'cpu_only')],
+)
+def test_batch_cli_maps_compute_units(flag, expected):
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch', return_value=([0.5], [[]])) as mocked:
+        result = CliRunner().invoke(
+            cli_batch, ['a.jpg', '--config', 'v3-coreml', '--compute-units', flag]
+        )
+    assert result.exit_code == 0, result.output
+    assert mocked.call_args.kwargs['compute_units'] == expected
+
+
+def test_batch_resumable_cli_mixed_with_processes(tmp_path):
+    from scoutbot.scoutbot import batch_resumable as cli_br
+
+    with patch(
+        'scoutbot.batch_resumable',
+        return_value={'processed': 1, 'skipped': 0, 'errors': 0, 'total': 1},
+    ) as mocked:
+        result = CliRunner().invoke(
+            cli_br,
+            [
+                'a.jpg',
+                '-o',
+                str(tmp_path / 'o.jsonl'),
+                '--config',
+                'v3-coreml',
+                '--compute-units',
+                'mixed',
+                '--processes',
+                'auto',
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert mocked.call_args.kwargs['compute_units'] == 'mixed'
+    assert mocked.call_args.kwargs['processes'] == 'auto'
+
+
+def test_compute_units_rejected_for_a_pt_config():
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch') as mocked:
+        result = CliRunner().invoke(
+            cli_batch, ['a.jpg', '--config', 'v3', '--compute-units', 'gpu']
+        )
+    assert result.exit_code != 0
+    assert 'Core ML' in result.output
+    assert not mocked.called
+
+
+def test_mixed_rejected_with_one_process():
+    from scoutbot.scoutbot import batch as cli_batch
+
+    with patch('scoutbot.batch') as mocked:
+        result = CliRunner().invoke(
+            cli_batch, ['a.jpg', '--config', 'v3-coreml', '--compute-units', 'mixed']
+        )
+    assert result.exit_code != 0
+    assert '--processes' in result.output
+    assert not mocked.called
+
+
+def test_pipeline_cli_forwards_compute_units_but_not_mixed(tmp_path):
+    from scoutbot.scoutbot import pipeline as cli_pipeline
+
+    img = tmp_path / 'a.jpg'
+    img.write_bytes(b'x')
+    with patch('scoutbot.pipeline', return_value=(0.5, [])) as mocked:
+        ok = CliRunner().invoke(
+            cli_pipeline, [str(img), '--config', 'v3-coreml', '--compute-units', 'gpu']
+        )
+        bad = CliRunner().invoke(
+            cli_pipeline, [str(img), '--config', 'v3-coreml', '--compute-units', 'mixed']
+        )
+    assert ok.exit_code == 0, ok.output
+    assert mocked.call_args.kwargs['compute_units'] == 'cpu_and_gpu'
+    assert bad.exit_code != 0

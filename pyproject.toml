@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scoutbot"
-version = "0.5.0"
+version = "0.6.0.dev0"
 description = "YOLOv8-based machine learning pipeline for detecting and localising wildlife in aerial survey imagery."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -34,6 +34,9 @@ dependencies = [
     # sahi and ultralytics both depend on opencv-python (GUI build); this overrides
     # them with the headless build so CI and server environments without a display work.
     "opencv-python-headless>=4.7.0",
+    # Resource probing for batch size and --processes auto (scoutbot._resources).
+    # Already present via ultralytics; declared because scoutbot imports it directly.
+    "psutil>=5.9",
     "requests",
     "rich",
     "sahi==0.11.36",
