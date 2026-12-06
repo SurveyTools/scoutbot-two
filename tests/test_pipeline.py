@@ -144,7 +144,9 @@ class TestPipelineUnit:
         with (
             patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
             patch('scoutbot.tile_batched.Yolov8DetectionModel'),
-            patch('sahi.predict.get_sliced_prediction', return_value=fake_result),
+            patch(
+                'scoutbot.tile_batched.sliced.sliced_predict', return_value=fake_result
+            ),
         ):
             wic, detects = scoutbot.pipeline(str(fake_img), config='v3')
 
@@ -168,7 +170,9 @@ class TestPipelineUnit:
         with (
             patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
             patch('scoutbot.tile_batched.Yolov8DetectionModel'),
-            patch('sahi.predict.get_sliced_prediction', return_value=fake_result),
+            patch(
+                'scoutbot.tile_batched.sliced.sliced_predict', return_value=fake_result
+            ),
         ):
             wic, detects = scoutbot.pipeline(str(fake_img), config='v3')
 
@@ -187,7 +191,9 @@ class TestPipelineUnit:
 
         with (
             patch('scoutbot.loc.fetch') as mock_fetch,
-            patch('sahi.predict.get_sliced_prediction', return_value=fake_result),
+            patch(
+                'scoutbot.tile_batched.sliced.sliced_predict', return_value=fake_result
+            ),
         ):
             scoutbot.pipeline(
                 str(fake_img), config='v3', batched_detection_model=mock_model
@@ -205,7 +211,9 @@ class TestPipelineUnit:
         with (
             patch('scoutbot.loc.fetch', return_value='/fake/model.pt') as mock_fetch,
             patch('scoutbot.tile_batched.Yolov8DetectionModel'),
-            patch('sahi.predict.get_sliced_prediction', return_value=fake_result),
+            patch(
+                'scoutbot.tile_batched.sliced.sliced_predict', return_value=fake_result
+            ),
             patch('scoutbot.loc.DEFAULT_CONFIG', 'v3'),
         ):
             scoutbot.pipeline(str(fake_img), config=None)
@@ -230,7 +238,9 @@ class TestPipelineUnit:
             patch(
                 'scoutbot.tile_batched.Yolov8DetectionModel', return_value=mock_model
             ) as MockModel,
-            patch('sahi.predict.get_sliced_prediction', return_value=fake_result),
+            patch(
+                'scoutbot.tile_batched.sliced.sliced_predict', return_value=fake_result
+            ),
         ):
             scoutbot.pipeline(str(fake_img), config='v3', observer=observer)
 
@@ -274,7 +284,8 @@ class TestPipelineUnit:
         with (
             patch('scoutbot.loc.fetch', return_value='/fake/model.pt'),
             patch(
-                'sahi.predict.get_sliced_prediction', return_value=_empty_sahi_result()
+                'scoutbot.tile_batched.sliced.sliced_predict',
+                return_value=_empty_sahi_result(),
             ),
         ):
             scoutbot.pipeline(
@@ -426,3 +437,21 @@ def test_batch_accepts_model_name(tmp_path, registry_with_model):
 
     assert isinstance(wic_list, list)
     assert len(wic_list) == 1
+
+
+def test_pipeline_sends_model_batch_size_to_sliced_predict(tmp_path):
+    import scoutbot
+
+    fake_img = tmp_path / 'test.jpg'
+    fake_img.write_bytes(b'fake')
+    model = MagicMock()
+    model.batch_size = 32
+
+    with patch(
+        'scoutbot.tile_batched.sliced.sliced_predict', return_value=_fake_sahi_result([])
+    ) as sp:
+        scoutbot.pipeline(str(fake_img), config='v3', batched_detection_model=model)
+
+    assert sp.call_args.args[1] is model
+    assert sp.call_args.kwargs['batch_size'] == 32
+    assert 'verbose' not in sp.call_args.kwargs

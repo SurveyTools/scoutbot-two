@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter_ns
 
+from scoutbot import _resources
 from scoutbot._observability import build_batch_summary, emit
 
 log = logging.getLogger(__name__)
@@ -39,8 +40,8 @@ RESULT_TIMEOUT_S = _parse_result_timeout()
 def _effective_processes(processes):
     """Clamp the requested worker count to what the platform can actually run.
 
-    Multiprocess batch mode uses the ``forkserver`` start method (Linux/CUDA-
-    first). Spawn-only platforms (e.g. Windows) have no forkserver context, so
+    Multiprocess batch mode uses the ``forkserver`` start method (Linux and
+    macOS). Spawn-only platforms (e.g. Windows) have no forkserver context, so
     ``get_context('forkserver')`` would raise mid-run. Fall back to sequential
     and warn instead of crashing -- callers that auto-enable ``--processes``
     (e.g. Habitat Hub) keep working, just single-process.
@@ -49,11 +50,36 @@ def _effective_processes(processes):
         log.warning(
             "--processes=%d requested but the 'forkserver' start method is "
             'unavailable on this platform; running sequentially. Multiprocess '
-            'batch mode is Linux/CUDA-first.',
+            'batch mode needs a forkserver platform (Linux, macOS).',
             processes,
         )
         return 1
     return processes
+
+
+# Core ML compute units that run on the GPU, and so through Metal.
+_METAL_COMPUTE_UNITS = {'cpu_and_gpu', 'all'}
+
+
+def start_method_for(backend_device, worker_overrides=None):
+    """The multiprocessing start method that can run inference on these workers.
+
+    forkserver, except where a worker uses Metal: on macOS, Metal cannot
+    reliably compile pipelines in a process forked without exec ("Unable to
+    reach MTLCompilerService", then an abort), even when the forkserver
+    preloads nothing. Every MPS worker failed; Core ML GPU workers failed
+    intermittently (2 of 4 GPU and mixed runs at 3+ workers). spawn execs a
+    fresh interpreter; it re-imports torch per worker, a one-off start-up cost.
+    The Neural Engine and CPU paths run cleanly under forkserver.
+    """
+    if str(backend_device).startswith('mps'):
+        return 'spawn'
+    if any(
+        (overrides or {}).get('compute_units') in _METAL_COMPUTE_UNITS
+        for overrides in worker_overrides or ()
+    ):
+        return 'spawn'
+    return 'forkserver'
 
 
 @dataclass(frozen=True)
@@ -163,6 +189,8 @@ def run_batch(
         default_pid=summary_meta['default_pid'],
         base=summary_meta['base'],
     )
+    if summary_meta.get('resources') is not None:
+        summary_event['resources'] = _resources.finish_record(summary_meta['resources'])
     emit(observer, summary_event)
     return {
         'processed': processed_count,
@@ -189,12 +217,29 @@ def _utcnow_iso():
     return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
-def _mp_init(model_path, effective_run_config, config_name, backend_device):
+def _mp_init(
+    model_path,
+    effective_run_config,
+    config_name,
+    backend_device,
+    batch_size=None,
+    worker_overrides=None,
+    worker_counter=None,
+):
     # Runs once per worker. The model's own observer is fixed at construction,
     # so wire it to this worker's event list; the per-call observer below reuses
     # the same list. model_path was resolved once by the parent (DL-2).
     from scoutbot import tile_batched
     from scoutbot._observability import list_observer
+
+    # The Pool hands every worker the same initargs, so a shared counter is how
+    # each one learns its slot (a replacement worker simply takes the next).
+    overrides = {}
+    if worker_overrides:
+        with worker_counter.get_lock():
+            slot = worker_counter.value
+            worker_counter.value += 1
+        overrides = dict(worker_overrides[slot % len(worker_overrides)])
 
     observer = list_observer(_WORKER_EVENTS)
     model = tile_batched.Yolov8DetectionModel(
@@ -202,6 +247,8 @@ def _mp_init(model_path, effective_run_config, config_name, backend_device):
         confidence_threshold=effective_run_config.get('confidence_threshold', 0.45),
         device=backend_device,
         observer=observer,
+        batch_size=batch_size,
+        **overrides,
     )
     _WORKER.clear()
     _WORKER.update(
@@ -211,6 +258,7 @@ def _mp_init(model_path, effective_run_config, config_name, backend_device):
         device=backend_device,
         observer=observer,
         pid=os.getpid(),
+        overrides=overrides,
     )
 
 
@@ -251,16 +299,31 @@ def _worker_process_image(filepath):
     events = list(_WORKER_EVENTS)
     for event in events:
         event['worker_pid'] = _WORKER['pid']
+        if _WORKER['overrides']:
+            event['worker_overrides'] = _WORKER['overrides']
     return filepath, record, events
 
 
 def make_mp_submit(
-    *, model_path, effective_run_config, config_name, backend_device, processes
+    *,
+    model_path,
+    effective_run_config,
+    config_name,
+    backend_device,
+    processes,
+    batch_size=None,
+    worker_overrides=None,
 ):
-    """Return a completion-order ``submit`` backed by a forkserver pool.
+    """Return a completion-order ``submit`` backed by a worker pool.
 
-    A local forkserver context is used (never set_start_method, which would
-    mutate the caller's global default). The heavy third-party imports are
+    ``worker_overrides`` is a list of model keyword arguments, one per worker
+    slot, applied round-robin (e.g. ``[{'compute_units': 'cpu_and_ne'},
+    {'compute_units': 'cpu_and_gpu'}]`` for mixed Neural Engine + GPU workers;
+    ``{'device': 'cuda:1'}`` would fit multi-GPU nodes the same way).
+
+    A local context is used (never set_start_method, which would mutate the
+    caller's global default): forkserver, or spawn for workers that use Metal
+    (see ``start_method_for``). Under forkserver the heavy third-party imports are
     preloaded once in the server so forked workers inherit them instead of
     re-importing them per worker.
 
@@ -272,18 +335,32 @@ def make_mp_submit(
     """
 
     def submit(remaining):
-        ctx = multiprocessing.get_context('forkserver')
-        # Preload ONLY the heavy third-party imports whose per-worker cost we are
-        # eliminating (this is the one place we touch preload; it configures this
-        # process's forkserver). Keep the list minimal: 'scoutbot' is deliberately
-        # NOT preloaded - it is imported lazily in _mp_init/_worker and is cheap
-        # once torch is already loaded. Importing torch here does not initialize
-        # CUDA (that stays lazy, per worker, after fork).
-        ctx.set_forkserver_preload(['torch', 'ultralytics'])
+        start_method = start_method_for(backend_device, worker_overrides)
+        ctx = multiprocessing.get_context(start_method)
+        if start_method == 'forkserver':
+            # Preload ONLY the heavy third-party imports whose per-worker cost we
+            # are eliminating (this is the one place we touch preload; it
+            # configures this process's forkserver). Keep the list minimal:
+            # 'scoutbot' is deliberately NOT preloaded - it is imported lazily in
+            # _mp_init/_worker and is cheap once torch is already loaded.
+            # Importing torch here does not initialize CUDA (that stays lazy, per
+            # worker, after fork).
+            ctx.set_forkserver_preload(['torch', 'ultralytics'])
+        # Created from the same context as the Pool: a primitive from another
+        # context cannot be shared with these workers.
+        worker_counter = ctx.Value('i', 0)
         with ctx.Pool(
             processes=processes,
             initializer=_mp_init,
-            initargs=(model_path, effective_run_config, config_name, backend_device),
+            initargs=(
+                model_path,
+                effective_run_config,
+                config_name,
+                backend_device,
+                batch_size,
+                worker_overrides,
+                worker_counter,
+            ),
         ) as pool:
             it = pool.imap_unordered(_worker_process_image, remaining, chunksize=1)
             while True:

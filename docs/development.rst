@@ -88,6 +88,52 @@ corpus directory, so public CI is unaffected:
 It asserts exact CPU parity to the frozen baselines only when the model, ``uv.lock``, key library
 versions, and platform match the manifest; otherwise it skips (re-run the builder to re-freeze).
 
+Hardware-specific slow tests
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some ``slow`` tests need particular hardware and skip cleanly elsewhere:
+
+* **macOS only** (Core ML and MPS): the Core ML runner's GPU compute units and its parity against
+  the Ultralytics Core ML path (``tests/test_coreml_runner.py``), MPS and mixed Neural Engine +
+  GPU multiprocess runs (``tests/test_batch_mp.py``), and the MPS / Core ML rows of the
+  batched-versus-SAHI parity test (``tests/test_sliced.py``). They need the ``v3-coreml`` bundle
+  (``uv run scoutbot export-coreml``) and skip without it.
+* **CUDA only**: the CUDA row of the parity test, run by ``cuda.yml``.
+
+Several of them also need a real JPEG. ``examples/`` holds Git LFS pointers until you run
+``git lfs pull``; until then the tests fall back to the cached ``~/.osw/examples/scout.example.jpg``
+(``uv run scoutbot example`` downloads it) or skip. The Core ML parity test also uses three
+images from a local survey folder when it is mounted, and runs on the example alone otherwise.
+
+.. code-block:: bash
+
+   uv run pytest -m slow tests/test_coreml_runner.py tests/test_batch_mp.py tests/test_sliced.py
+
+Re-measuring the planner's costs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--processes auto`` and the default batch size come from per-backend costs in
+``scoutbot/_resources.py`` (``COSTS``), measured with ``benchmarks/benchmark_concurrency.py``.
+To add a backend (CUDA and plain CPU are missing) or re-measure one:
+
+1. Use at least two image sizes (for example 60 MP and 24 MP survey frames), so the per-image cost
+   can be expressed per megapixel.
+2. Single process, each batch size: ``--modes sequential --batch-size B`` for B in 1, 8, 16, 32,
+   64, 128. Read ``fixed`` (model loaded), ``work`` (per-image working set) and GPU columns.
+3. Multiprocess at the best batch size: ``--modes multiprocess --processes N`` for N in 2, 3, 4,
+   8 (``--limit 25`` or more). The worker cap is where more workers stopped raising img/s.
+4. Fill in a ``WorkerCost``: ``fixed_bytes`` (fixed RSS, plus GPU memory on Apple, where it is
+   shared), ``per_mp_bytes``, ``per_tile_bytes`` (at the largest batch you list),
+   ``gpu_*`` on CUDA, ``good_batch_sizes`` (up to where speed stopped improving) and
+   ``accelerator_cap``. Record the date, hardware and images in ``measured`` and a comment.
+
+.. code-block:: bash
+
+   uv run python benchmarks/benchmark_concurrency.py --images <dir> --limit 13 \
+     --config v3 --device cuda:0 --batch-size 32 --modes sequential --summary-json b32.json
+
+Never copy one backend's costs to another; a backend without an entry runs one tile per call.
+
 Testing philosophy
 ~~~~~~~~~~~~~~~~~~
 
@@ -160,8 +206,9 @@ CI workflows
    runner labelled ``self-hosted, linux, gpu`` and runs **on demand**
    (``workflow_dispatch``) and weekly (Monday 06:00 UTC) rather than on every push/PR, to keep
    GPU time bounded. The job asserts a CUDA device is visible (failing fast otherwise), then runs
-   the ``slow`` suite with ``SCOUTBOT_DEVICE=cuda:0`` (real ``cuda:0`` inference), a multiprocess
-   ``scoutbot batch-resumable --processes 2`` smoke, and ``benchmarks/benchmark_concurrency.py``,
+   the ``slow`` suite with ``SCOUTBOT_DEVICE=cuda:0`` (real ``cuda:0`` inference), multiprocess
+   ``scoutbot batch-resumable --processes 2`` and ``scoutbot batch --processes 2`` smokes, and
+   ``benchmarks/benchmark_concurrency.py``,
    publishing the run summaries to the job summary. It is inert until a matching GPU runner is
    registered.
 

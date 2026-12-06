@@ -26,6 +26,17 @@ def sample_image():
 
 
 @pytest.fixture
+def real_image(sample_image):
+    """A real JPEG to infer on: the bundled example unless it is a Git LFS pointer."""
+    from scoutbot.registry.paths import get_examples_dir
+
+    for candidate in (Path(sample_image), get_examples_dir() / 'scout.example.jpg'):
+        if candidate.exists() and candidate.read_bytes()[:3] == b'\xff\xd8\xff':
+            return str(candidate)
+    pytest.skip('no real JPEG available (examples/ are Git LFS pointers)')
+
+
+@pytest.fixture
 def temp_output(tmp_path):
     """Provide a temporary output file path."""
     return tmp_path / 'output.jsonl'

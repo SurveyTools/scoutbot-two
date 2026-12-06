@@ -746,3 +746,11 @@ class TestExportCoremlBranches:
             'shutil.rmtree must remove the existing target bundle '
             'before shutil.move places the newly-exported one there'
         )
+
+
+@pytest.mark.parametrize('config', ['v3-coreml', 'v3-cls-coreml'])
+def test_coreml_config_compute_units_match_what_runs(config):
+    from scoutbot import model_store
+    from scoutbot.tile_batched.coreml_runner import DEFAULT_COMPUTE_UNITS
+
+    assert model_store.CONFIGS[config]['compute_units_requested'] == DEFAULT_COMPUTE_UNITS

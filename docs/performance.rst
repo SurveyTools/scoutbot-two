@@ -1,8 +1,159 @@
 Performance
 ===========
 
-This page explains how Scoutbot measures performance -- Core ML backend timing and cross-image
-concurrency on CUDA -- and how to read the current benchmark output.
+This page explains how Scoutbot measures performance -- Core ML backend timing, batched tile
+inference, and cross-image concurrency -- and how to read the current benchmark output. For the
+settings to use on your hardware, start with `Tile throughput (December 2026)`_.
+
+Tile throughput (December 2026)
+-------------------------------
+
+Measured on an M5 Pro (18 cores, 48 GB) on 2026-12-01 over BB25 survey JPEGs (9504x6336 px,
+60 MP, 425 tiles of 512 px per image) with ``v3`` / ``v3-coreml``. Every row is a full
+``batch-resumable`` run over the same 48 images (every eighth frame of one transect), start-up
+included. The baseline is the single-process ``scoutbot batch`` of the same release before these
+changes (0.35 img/s on this machine).
+
+.. list-table::
+   :header-rows: 1
+
+   * - Backend and settings
+     - Workers x batch (planned)
+     - img/s
+     - vs baseline
+   * - Core ML, ``--processes 1``
+     - 1 x 32
+     - 0.67
+     - 1.9x
+   * - Core ML, ``--processes auto``
+     - 3 x 32
+     - 0.87
+     - 2.5x
+   * - Core ML, ``--processes auto --compute-units mixed``
+     - 4 x 32 (2 Neural Engine + 2 GPU)
+     - **1.27**
+     - **3.6x**
+   * - MPS (``v3 --device mps``), ``--processes 1``
+     - 1 x 8
+     - 0.25
+     - --
+   * - MPS, ``--processes auto``
+     - 2 x 8
+     - 0.32
+     - --
+
+MPS before batched tile inference ran at 0.16 img/s, so batching plus two workers doubles it.
+Core ML is still about four times faster than MPS on this machine; use a Core ML config on Apple
+Silicon when you can. CUDA has not been re-measured yet (see :doc:`roadmap`).
+
+Where the speed came from
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Batched tile inference.** SAHI 0.11.36 sends one tile per model call. Scoutbot now slices
+  and merges with SAHI's own functions but sends tiles in batches; its output is checked to be
+  identical to SAHI's. It also skips a second full-image decode that SAHI performs, so the CPU
+  work per image fell from ~0.76 s to ~0.23 s.
+* **Scoutbot's own Core ML runner** replaces Ultralytics' Core ML backend, which added ~45% per
+  tile, pinned the Neural Engine and could not take a batch. Single-process Core ML went from
+  2.49 to 1.46 s per image.
+* **Several workers, sized to the machine.** ``--processes auto`` stops at the point where more
+  workers stopped helping (Neural Engine 3, GPU 3, mixed 4, MPS 2), or earlier if memory or cores
+  run out.
+* **Mixed Neural Engine + GPU workers.** Once the Neural Engine is saturated (~0.9 img/s, close to
+  its raw ~0.93 img/s for 425 tiles), the GPU is a second, independent accelerator. Mixed runs
+  reach 83% of the 1.66 img/s raw ceiling of both together.
+
+Batch size
+~~~~~~~~~~
+
+Single process, BB25:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Batch size
+     - Core ML runner (s/img)
+     - MPS (s/img)
+     - MPS GPU memory per worker
+   * - 1
+     - 1.69
+     - 6.14
+     - 1.2 GB
+   * - 8
+     - 1.49
+     - 4.30
+     - 1.2 GB
+   * - 16
+     - 1.46
+     - 4.62
+     - 2.3 GB
+   * - 32
+     - 1.46
+     - 4.50
+     - 3.3 GB
+   * - 64
+     - 1.44
+     - 4.37
+     - 8.2 GB
+   * - 128
+     - 1.47
+     - 4.06
+     - 12.8 GB
+
+Core ML levels off from batch 16; the planner uses 32. MPS gets nearly all its gain at batch 8,
+and larger batches cost about 100 MB of GPU memory per tile; on 24 MP images, batch 32 and above
+were *slower* (1.87 s at 8, 2.76 s at 128). The planner therefore uses 8 for MPS.
+
+Mixed compute units and repeatability
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Which worker an image lands on varies from run to run, and the Neural Engine and GPU differ by
+fp16 rounding. Against a Neural Engine-only run of 37 images, a mixed run matched 269 of 273
+detections (IoU >= 0.9, confidence within 0.011). Of the other four, two sat at the 0.45
+threshold and dropped out; two kept their confidence but changed size, because a borderline box
+from a neighbouring tile was merged in. Use the default (Neural Engine only) when runs must be
+repeatable.
+
+Reading the run summary
+~~~~~~~~~~~~~~~~~~~~~~~
+
+``--summary-json`` now also records:
+
+* ``resources`` -- what was probed (available memory, cgroup limit, cores, free GPU memory), the
+  planned workers and batch size with the reasons, any warnings, and ``swap_used_delta_bytes``.
+  A swap increase means the estimate was too optimistic for this machine.
+* ``batch_size_reductions`` -- per worker, how many times GPU out-of-memory halved the batch.
+* ``per_worker_overrides`` -- per worker, its compute units (mixed runs).
+* ``start_method`` -- ``forkserver``, or ``spawn`` for workers that use Metal (MPS and Core ML on
+  the GPU), which fail in forked processes.
+
+Smaller machines
+~~~~~~~~~~~~~~~~
+
+Planner choices for 60 MP images, from the measured costs. These are computed, not run: macOS
+cannot cap a process group's memory, so they are unverified on real 8 GB and 16 GB Macs.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Machine (free memory)
+     - Core ML
+     - Core ML mixed
+     - MPS
+   * - 8 GB Mac (~3.5 GB free)
+     - 2 x 8
+     - 2 x 8
+     - 1 x 1, warns it will swap
+   * - 16 GB Mac (~8 GB free)
+     - 3 x 32
+     - 4 x 32
+     - 2 x 8
+   * - 48 GB M5 Pro (26 GB free)
+     - 3 x 32
+     - 4 x 32
+     - 2 x 8
+
+An MPS worker needs ~2.9 GB for a 60 MP image, so an 8 GB Mac should use a Core ML config.
 
 Core ML benchmark
 -----------------
@@ -110,9 +261,10 @@ because serial tile orchestration and post-processing remain part of the measure
 For Core ML specifically, the attributed ``perform_inference`` totals were 1.74x slower on M1 for
 ``onecls`` and 1.44x slower for ``cls``. The unattributed full-pipeline remainder was also slower
 on M1 (1.51x and 1.43x respectively), which means the comparison is not only a Core ML runtime
-question. Both machines reported ``compute_units_requested=all`` and ``compute_units_actual=null``,
-so the benchmark still cannot prove which physical Apple compute unit executed inference without
-external Activity Monitor / Instruments observation.
+question. Both machines reported ``compute_units_requested=all`` and ``compute_units_actual=null``.
+That ``all`` label was inaccurate: Ultralytics' Core ML backend pinned ``CPU_AND_NE`` at the time.
+Scoutbot's own runner now loads the requested compute units, and reports ``cpu_and_ne`` by
+default. ``compute_units_actual`` stays ``null`` because coremltools cannot report which unit ran.
 
 Compute-unit observability
 --------------------------
@@ -195,10 +347,10 @@ There are two independent ways to parallelize this workload:
 
 * **Cross-image** -- process several images at once, each on its own model copy. This is what the
   benchmark measures and what delivered the ~2x above.
-* **Within-image** -- run the tiles of a *single* image concurrently or as larger batched
-  inferences. This remains deferred (see below) and is a separate, harder change.
+* **Within-image** -- run the tiles of a *single* image as larger batched inferences. This is now
+  measured and on by default; see `Tile throughput (December 2026)`_.
 
-The cross-image win does not depend on, and does not preclude, the within-image work.
+The two combine: ``--processes auto`` plans the worker count and the batch size together.
 
 Productionization has landed
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -212,7 +364,8 @@ lines (writes larger than ``PIPE_BUF`` are not atomic).
 ``batch_resumable(processes=N)`` (see :doc:`usage` and :doc:`configuration`) now solves this with
 a single-writer design: worker processes each load their own model copy and process images
 independently, but only the parent process writes to the JSONL file, appending one flushed result
-at a time in completion order as workers finish. Workers are launched via ``forkserver``. A lost
+at a time in completion order as workers finish. Workers are launched via ``forkserver`` (or
+``spawn`` for workers that use Metal, which fail in forked processes). A lost
 or hung worker is treated as dead once it misses a bounded per-result deadline
 (``SCOUTBOT_MP_RESULT_TIMEOUT``, default 600 seconds) and aborts the run fail-fast; everything
 already flushed to disk stays valid, so re-running the same command resumes the rest. A
@@ -226,8 +379,8 @@ What remains deferred
 The current benchmarks do not try to measure every possible optimization. The following remain
 follow-up work:
 
-* within-image concurrent or batched tile inference experiments (the cross-image axis is now
-  measured and productionized; see `Concurrency benchmark (CUDA)`_)
+* re-measuring CUDA with batched tile inference, and the per-worker CUDA costs the planner needs
+  (until then CUDA runs one tile per call and ``--processes auto`` picks one worker)
 * direct hardware counters for ANE utilization
 
 Observability Follow-up

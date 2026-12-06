@@ -130,3 +130,37 @@ def test_build_batch_summary_defaults_missing_worker_pid():
     )
     assert s['per_worker_counts'] == {555: 1}
     assert s['start_method'] is None
+
+
+def test_build_batch_summary_counts_batch_size_reductions_per_worker():
+    events = [
+        {'name': 'pipeline', 'duration_ns': 1, 'worker_pid': 11},
+        {
+            'name': 'batch_size_reduced',
+            'old_batch_size': 64,
+            'new_batch_size': 32,
+            'worker_pid': 11,
+        },
+        {
+            'name': 'batch_size_reduced',
+            'old_batch_size': 32,
+            'new_batch_size': 16,
+            'worker_pid': 11,
+        },
+        {'name': 'pipeline', 'duration_ns': 1, 'worker_pid': 12},
+    ]
+    s = build_batch_summary(
+        events,
+        wall_ns=1,
+        processes=2,
+        mode='multiprocess',
+        start_method='forkserver',
+        processed=2,
+        skipped=0,
+        errors=0,
+        total=2,
+        default_pid=999,
+        base={},
+    )
+    assert s['batch_size_reductions'] == {11: 2}
+    assert 'batch_size_reduced' not in s['phase_totals_ns']
