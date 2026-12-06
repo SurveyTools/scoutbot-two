@@ -33,6 +33,39 @@ downloads a model. The rest is documentation and one bucket upload.
 - `docs/models.rst` only says the models were "trained on KAZA aerial survey data". Weight
   ownership and the data's terms of use are not recorded anywhere in the repository.
 
+### Rights holder and approvals (confirmed by the user, 2026-12-06)
+
+- **Licensor: Wild Me / Conservation X Labs.** Wild Me trained the v3 weights and released them
+  without a license. This work adds one for them, with their explicit go-ahead. Scoutbot
+  maintainers are not the licensor.
+- **KAZA Secretariat:** the Secretariat approved the original release. A license that complies
+  with the data-sharing agreement needs no new approval, but the Secretariat is told about it as
+  a courtesy (Task 3).
+
+### Training-data agreement
+
+Source: "Data Sharing Agreement between Wild Me, Portland, OR USA and Kavango Zambezi
+Transfrontier Conservation Area Secretariat, Kasane, Botswana", signed by Wild Me 2022-11-10.
+It is kept out of the repository (`notes/` is git-ignored). The terms that bear on the license:
+
+- **Open-source models are expressly allowed (Wild Me clause 4):** the imagery is used "to train
+  machine learning models and produce public open-source tools", available to KAZA and
+  stakeholders. Nothing requires non-commercial or ShareAlike terms, so the CC-BY / CC-BY-SA
+  choice is a policy decision, not a contractual one.
+- **No KES data may ship with the models (clause 4):** "the machine learning models will not
+  contain or distribute data from the KES data in any way". Nothing published next to the
+  weights may include survey imagery, crops or metadata. The same goes for the license file and
+  model card.
+- **Attribution (clauses 9–11):** credit the KAZA Secretariat and the Partner States (Angola,
+  Botswana, Namibia, Zambia, Zimbabwe), the field staff who collected the data, and the funders
+  (Vulcan / the Paul G. Allen Family Foundation).
+- **No alternative population estimates (clause 5):** no derived count data from the KES may be
+  published to produce population estimates for KAZA or any of its strata. Docs and benchmarks
+  must not publish counts from KES imagery.
+- **Governing law:** Botswana.
+- The copy held has no KAZA Secretariat signature or date. Since the Secretariat approved the
+  original release, this is noted for the record and does not block this plan.
+
 ## Global Constraints
 
 - License identifiers are SPDX identifiers, exactly as SPDX spells them (`CC-BY-4.0`,
@@ -55,7 +88,9 @@ downloads a model. The rest is documentation and one bucket upload.
    Task 2: `test_every_hosted_config_declares_license`.
 4. **Direct bucket downloads** (curl, hub tooling) never see the docs or the log. A license file
    must sit next to the weights in both buckets (Task 3).
-5. **Sphinx build:** the new docs sections must build without warnings (Task 4 verification).
+5. **KES data published next to the weights:** the license file, model card, docs or bucket must
+   carry no survey imagery, crops or counts (agreement clause 4). Covered by Task 1's provenance
+   check of `examples/` and the content rule in Task 3.
 
 ---
 
@@ -63,8 +98,10 @@ downloads a model. The rest is documentation and one bucket upload.
 
 No code. This task produces `docs/specs/2026-12-05-model-licensing-design.md`, which records:
 
-- [ ] **Weight ownership:** who trained v3 / v3-cls, for whom, and under what agreement. Who can
-  grant a license on the weights.
+- [ ] **Licensor (settled):** Wild Me / Conservation X Labs, with their go-ahead (see "Rights
+  holder and approvals"). Record who gave the go-ahead and when, and ask for it in writing if
+  only a verbal go-ahead exists. Wild Me / Conservation X Labs also sign off the final license
+  choice and the attribution text below.
 - [ ] **Base weights:** whether training started from Ultralytics' pretrained YOLOv8 weights
   (check the training config or `ckpt['train_args']['model']` in the `.pt`).
 - [ ] **Ultralytics position:** pick one and record why:
@@ -72,10 +109,18 @@ No code. This task produces `docs/specs/2026-12-05-model-licensing-design.md`, w
   (b) hold an Ultralytics Enterprise license that permits relicensing;
   (c) license the weights under CC terms and document the Ultralytics claim as an open risk for
   users; or (d) defer, and retrain on a non-AGPL architecture later (Out of scope here).
-- [ ] **Training-data terms:** the KAZA imagery's owners and any terms that pass on to derived
-  models: attribution wording, non-commercial limits, restrictions on sharing locations.
-- [ ] **License choice:** the SPDX identifier and canonical URL, and the exact attribution text
-  (who to credit, in what words). Whether to add use restrictions (for example against poaching),
+- [ ] **Training-data terms (largely settled):** summarise "Training-data agreement" above in
+  the decision record, citing the agreement by title and date only. Do not quote it at length.
+- [ ] **`examples/` provenance:** find where the seven tracked `examples/*.jpg` images came from.
+  If any are KES survey imagery, the KAZA Secretariat must have published or cleared them
+  (agreement clauses 2, 6, 8); otherwise flag them to the user. Remediation (removal, history
+  rewrite) is a separate decision, outside this plan.
+- [ ] **License choice:** the SPDX identifier and canonical URL, and the exact attribution text.
+  Starting draft, for Wild Me / Conservation X Labs to confirm:
+  "Scoutbot v3 models © Wild Me (now Conservation X Labs). Trained on imagery from the KAZA
+  Elephant Survey, provided by the KAZA TFCA Secretariat on behalf of the Partner States (Angola,
+  Botswana, Namibia, Zambia, Zimbabwe), with thanks to the survey field teams. Funded by Vulcan /
+  the Paul G. Allen Family Foundation." Whether to add use restrictions (for example against poaching),
   which would mean an OpenRAIL-M-style license instead of CC.
 - [ ] **Gate:** the user confirms the decision record. Tasks 2–4 use its values wherever this plan
   says `<SPDX>`, `<LICENSE_URL>` or `<ATTRIBUTION>`.
@@ -154,16 +199,21 @@ def test_loc_reexports_model_license():
 **Files:**
 - Create: `MODEL_LICENSE.md` (repository root)
 
-- [ ] **Write `MODEL_LICENSE.md`** with: the files it covers (both `.pt` artifacts by name and MD5,
+- [ ] **Write `MODEL_LICENSE.md`** with: the licensor (Wild Me / Conservation X Labs); the files it covers (both `.pt` artifacts by name and MD5,
   plus locally exported `.mlpackage` bundles as derivatives); the SPDX id, URL and full
   `<ATTRIBUTION>` text; the training-data credit; and, as Task 1 decided, the Ultralytics AGPL-3.0
-  note. Link the license's canonical legal text rather than copying it.
+  note. Link the license's canonical legal text rather than copying it. Text only: no survey
+  imagery, crops, counts or survey metadata (agreement clause 4).
 - [ ] **Upload it to both buckets** as `LICENSE.md` next to the weights:
   `gs://osw-public-models/scoutbot/LICENSE.md` and the Azure `localizer` container. This is a
   manual step by the user, since uploads go to a public bucket. If Azure is still unavailable
   (see `docs/models.rst`), note that next to the existing Azure upload item in `docs/roadmap.rst`.
 - [ ] **Verify:** `curl -sI https://storage.googleapis.com/osw-public-models/scoutbot/LICENSE.md`
   returns `200`.
+- [ ] **Courtesy notice to the KAZA Secretariat** (the user, or Wild Me / Conservation X Labs,
+  after the license is live). Say that the already-approved v3 models now carry `<SPDX>`, give
+  the attribution wording, and link `MODEL_LICENSE.md`. Record the date sent in the decision
+  record.
 
 **Review checkpoint:** suggested commit message: `Add MODEL_LICENSE.md for the hosted weights`.
 
@@ -196,9 +246,95 @@ Update each doc below, or record why no update is needed:
 
 ---
 
+## Notes for future model work (retraining, YOLO11, removing Ultralytics)
+
+Planned follow-on work includes retraining, moving to YOLO11, and dropping Ultralytics. These
+notes carry this investigation's findings forward so that work does not start from scratch. They
+are inputs to that work's own spec, not tasks in this plan. Anything marked *(verify)* comes from
+memory and was not checked during this investigation.
+
+### Licensing is decided per artifact
+
+- Each new set of weights needs its own license decision and its own `license` / `license_url`
+  in `CONFIGS`. Task 2's per-config fields and `model_license()` are built for that, so v3 and
+  a future v4 can carry different licenses side by side.
+- Write a provenance block for every new model, in `MODEL_LICENSE.md` and `docs/models.rst`:
+  - the licensor
+  - the training code and its license
+  - the base or pretrained weights and their license
+  - each training-data source and the agreement that covers it
+  - the attribution text
+  - the artifact filename and MD5
+- The CC-BY vs CC-BY-SA choice made for v3 binds only things derived from the v3 weights. A
+  model retrained from scratch or from other base weights can be licensed differently. Picking
+  one license family now keeps the model line consistent for users.
+- Decide who the licensor of a new model is. If SurveyTools trains it, the licensor may be
+  SurveyTools, or SurveyTools jointly with Wild Me / Conservation X Labs, rather than Wild Me /
+  Conservation X Labs alone.
+
+### YOLO11 does not remove the AGPL question
+
+- YOLO11 is published by Ultralytics under the same AGPL-3.0 / Enterprise terms as YOLOv8
+  *(verify the current terms at decision time)*. Moving to YOLO11 through the `ultralytics`
+  package leaves the Task 1 Ultralytics question exactly where it is for v3.
+- Only a no-Ultralytics stack changes the answer. That stack needs **all three** under
+  permissive terms: the training code, the pretrained base weights (COCO checkpoints carry their
+  publisher's license), and the inference and export code.
+- Candidates to evaluate, each license to be verified at decision time:
+  - RT-DETR (reference implementation)
+  - RF-DETR (Roboflow)
+  - YOLOX
+  - torchvision detection models
+  - Note that some YOLO-family research repos (for example YOLOv7, YOLOv9) are GPL-3.0 *(verify)*,
+    which is not an improvement for weights distribution.
+- Precedent: MegaDetector maintained Ultralytics-based and non-Ultralytics-licensed variants side
+  by side for this reason *(verify current state)*.
+
+### Where Scoutbot depends on Ultralytics today (2026-12-06)
+
+A no-Ultralytics move has to replace each of these:
+
+- `scoutbot/tile_batched/main.py`: `Yolov8DetectionModel` subclasses SAHI's
+  `UltralyticsDetectionModel` and loads `ultralytics.YOLO`.
+- `scoutbot/tile_batched/sliced.py`: imports `UltralyticsDetectionModel`.
+- `scoutbot/tile_batched/coreml_runner.py`: uses `LetterBox`, `scale_boxes` and
+  `non_max_suppression` from Ultralytics. The runner itself is Scoutbot-owned, and it checks the
+  model-spec contract (one raw output, `nms: False`), which a new architecture's outputs may not
+  meet.
+- `scoutbot/model_store.py` `export_coreml()`: exports through `ultralytics.YOLO(...).export`.
+- `scoutbot/_batch_mp.py`: preloads `ultralytics` in the forkserver.
+- `pyproject.toml`: `ultralytics>=8.3,<9`. SAHI (`sahi==0.11.36`) stays, with a non-Ultralytics
+  `DetectionModel` subclass.
+- Registry metadata: `ModelEntry.framework='yolov8'`.
+
+### The KAZA agreement and retraining
+
+- **Purpose limit (Wild Me clause 4):** the KES data may be used "strictly for the purposes of
+  the Collaboration". Training "public open-source tools" is within that purpose, so retraining
+  for open models fits it.
+- **Who may hold the data (clauses 1, 2, 6):** KES data may not go to third parties without the
+  KAZA Secretariat's written permission, except Wild Me's disclosed technical and academic
+  affiliates. **Before SurveyTools retrains on KES imagery, confirm that SurveyTools is a
+  disclosed Wild Me affiliate, or get the Secretariat's written permission.** This is a
+  prerequisite, not a courtesy.
+- **Approval of new releases (clause 9):** the Secretariat approved the original release. A new
+  model trained on KES data is a new Data Output, so plan to seek approval, not just to notify.
+  The v3 courtesy notice in Task 3 is a good moment to raise the planned retraining.
+- **Nothing ships with the models (clause 4):** new weights, model cards and evaluation reports
+  must not contain or distribute KES imagery, crops or metadata. Evaluation sets built from KES
+  data stay private.
+- **Counts (clause 5):** evaluation write-ups must not publish counts from KES imagery that could
+  serve as alternative population estimates for KAZA or its strata.
+- **New data sources:** any non-KAZA training imagery brings its own agreement. Record each
+  agreement in the model's provenance block before training, since it may constrain the
+  license.
+
+---
+
 ## Out of scope
 
-- Retraining on a non-AGPL architecture to remove the Ultralytics dependency from the weights.
+- Retraining on a non-AGPL architecture to remove the Ultralytics dependency from the weights
+  (see "Notes for future model work").
 - Recording the license in the local model registry (`ModelEntry`) or in result JSONL / batch
   summaries.
 - A `scoutbot license` CLI command.
